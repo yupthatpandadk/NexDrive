@@ -56,8 +56,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
-            echo "::error::No signing key in Secrets. Add SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_PASSWORD and SIGNING_KEY_ALIAS (see SETUP.md)."
-            exit 1
+            # no key yet: build a TEST version, signed with a throwaway key (it can't be published, and the real app
+            # won't install over it, so uninstall a test version before installing a real one)
+            echo "::warning::No signing key in Secrets: building a TEST version only (see SETUP.md to add your key)."
+            echo "TEST_BUILD=1" >> "$GITHUB_ENV"
+            exit 0
           fi
           printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d ' \n\r' | base64 --decode > "$GITHUB_WORKSPACE/signing.keystore"
           keytool -list -keystore "$GITHUB_WORKSPACE/signing.keystore" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" > /dev/null
@@ -87,6 +90,7 @@ jobs:
         run: gradle :app:assembleRelease
 
       - name: Check the APK is signed with your key
+        if: ${{ env.TEST_BUILD != '1' }}
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/release/NexDrive-public.apk
@@ -99,12 +103,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NexDrive-apk
+          name: ${{ env.TEST_BUILD == '1' && 'NexDrive-TEST-apk' || 'NexDrive-apk' }}
           path: app/build/outputs/apk/release/NexDrive-public.apk
           if-no-files-found: error
 
       - name: Publish to the download link
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && env.TEST_BUILD != '1' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
