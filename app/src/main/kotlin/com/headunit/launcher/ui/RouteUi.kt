@@ -857,7 +857,7 @@ fun AppUpdateCard(engine: NavEngine) {
         // the header, as on the What's new card
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(headBg).padding(horizontal = 14.dp, vertical = if (short) 9.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (short) 3.dp else 5.dp)) {
-            if (!short) Text(L.t("HORIZON NAV  /  UPDATE"), color = c.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            if (!short) Text(L.t("NEXDRIVE  /  UPDATE"), color = c.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(L.t("Update available"), color = headTitle, fontSize = if (short) 17.sp else 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

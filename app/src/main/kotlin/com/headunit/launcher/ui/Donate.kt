@@ -93,7 +93,7 @@ internal fun DonateDialog(dark: Boolean, onClose: () -> Unit) {
                 Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(pink.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Favorite, null, tint = pink, modifier = Modifier.size(24.dp))
                 }
-                Text("HORIZON NAV", color = pink, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("NEXDRIVE", color = pink, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 Text(L.t("Enjoying NexDrive?"), color = v.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp)
                 Text(L.t("It's free, with no ads, made by one person in their spare time. If it's useful to you, a small donation helps keep it going."),
                     color = headText, fontSize = 14.sp, lineHeight = 20.sp)

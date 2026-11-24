@@ -9,7 +9,7 @@
 // The keys never leave this server: the app only ever sees hour-long tokens.
 
 const PACKAGE = "com.nexdrive.app.play";
-const PRODUCT = "horizon_plus";
+const PRODUCT = "nexdrive_plus";
 const HOUR = 3600;
 // what an hour-long Mapbox token may do: Plus gets the full map (3D, satellite, traffic) and Mapbox's routes and search;
 // the free version only what the map engine needs to start (its map itself comes from OpenStreetMap)

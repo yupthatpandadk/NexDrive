@@ -30,7 +30,7 @@ The keys never leave the server. The app only ever holds tokens that stop workin
 
 ## Play Console
 
-One subscription, product ID `horizon_plus`, with two base plans:
+One subscription, product ID `nexdrive_plus`, with two base plans:
 - `monthly`: £1.99, renews monthly
 - `yearly`: £18.99, renews yearly (20% less than twelve months)
 
