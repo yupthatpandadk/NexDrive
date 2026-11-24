@@ -1,0 +1,9 @@
+NexDrive
+Copyright (C) 2026 yupthatpandadk
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, version 3 (see LICENSE).
+
+NexDrive is a modified version of Horizon Nav (https://github.com/benbishop028-arch/Horizon-Maps),
+also licensed under GPL-3.0. Modified by yupthatpandadk from 24 November 2026: renamed and rebranded,
+and changed where updates, reports and donations go. Later changes are listed in CHANGELOG.md.

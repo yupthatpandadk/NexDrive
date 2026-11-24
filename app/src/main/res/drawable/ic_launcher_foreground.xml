@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NexDrive icon: the N mark with its blue gradient -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M37.5,36.4 L56.5,58.4 L70.5,31.0 L70.5,61.5 L56.5,77.0 L45.4,57.9 L45.4,67.7 L37.5,67.7 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="37.5" android:startY="67.7" android:endX="70.5" android:endY="31.0">
+                <item android:offset="0" android:color="#FF2D74E8" />
+                <item android:offset="1" android:color="#FF5BD3FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
