@@ -101,7 +101,22 @@ jobs:
             echo "::error::The APK is signed with a debug key, not yours"; exit 1
           fi
 
+      # (a test version goes on a "test" pre-release instead: artifact storage can fill up, release files don't count towards it)
+      - name: Save the test version
+        if: ${{ env.TEST_BUILD == '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          cp app/build/outputs/apk/release/NexDrive-public.apk NexDrive-TEST.apk
+          gh release view test --repo "$REPO" > /dev/null 2>&1 || \
+            gh release create test --repo "$REPO" --prerelease --latest=false --title "NexDrive test version" \
+              --notes "Signed with a throwaway key: uninstall it before installing a real version."
+          gh release upload test NexDrive-TEST.apk --repo "$REPO" --clobber
+
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: ${{ env.TEST_BUILD == '1' && 'NexDrive-TEST-apk' || 'NexDrive-apk' }}
           path: app/build/outputs/apk/release/NexDrive-public.apk
