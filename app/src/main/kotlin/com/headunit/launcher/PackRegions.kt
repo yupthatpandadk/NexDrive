@@ -306,6 +306,48 @@ object PackRegions {
         newer
     } catch (e: Exception) { null }
 
+    /**
+     * Every area once, with nothing downloaded twice: regions inside a country, and smaller areas a bigger pack already covers
+     * (England & Wales, England, Scotland and Wales inside Great Britain; the Central American countries inside "Central America (all)";
+     * Singapore and Brunei inside Malaysia, Singapore & Brunei) are left out. [group]: only that group's areas.
+     */
+    fun everyArea(group: String? = null): List<PackRegion> {
+        val covered = setOf("ew", "united-kingdom-england", "united-kingdom-scotland", "united-kingdom-wales", "singapore", "brunei")
+        return all.filter { r ->
+            r.parent.isBlank() && r.id !in covered && !(r.path.startsWith("central-america/")) && (group == null || r.group == group)
+        }
+    }
+
+    /** The download size of every pack that has been built, by pack id (read from the releases list; empty if it can't be reached). */
+    fun fetchSizes(): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        for (repo in listOf(BuildConfig.MAP_PACKS_REPO, BuildConfig.MAP_PACKS_REPO_UK).filter { it.isNotBlank() }.distinct()) {
+            for (page in 1..10) {
+                val arr = try {
+                    val c = URL("https://api.github.com/repos/$repo/releases?per_page=100&page=$page").openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000; c.readTimeout = 20000
+                    c.setRequestProperty("Accept", "application/vnd.github+json")
+                    val txt = c.inputStream.bufferedReader().use { it.readText() }
+                    c.disconnect()
+                    org.json.JSONArray(txt)
+                } catch (e: Exception) { break }
+                for (i in 0 until arr.length()) {
+                    val rel = arr.getJSONObject(i)
+                    val tag = rel.optString("tag_name")
+                    if (!tag.startsWith("pack-")) continue
+                    val assets = rel.optJSONArray("assets") ?: continue
+                    var sum = 0L
+                    for (j in 0 until assets.length()) sum += assets.getJSONObject(j).optLong("size")
+                    val id = tag.removePrefix("pack-")
+                    // the UK repo's own "gb" pack is the same area as Great Britain
+                    out[if (id == "gb") "great-britain" else id] = maxOf(out[id] ?: 0L, sum)
+                }
+                if (arr.length() < 100) break
+            }
+        }
+        return out
+    }
+
     fun available(r: PackRegion): Boolean? = try {
         fun has(name: String): Boolean {
             val c = URL("${r.url}/$name").openConnection() as HttpURLConnection

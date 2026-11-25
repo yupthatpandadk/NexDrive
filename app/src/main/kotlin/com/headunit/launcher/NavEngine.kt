@@ -1088,6 +1088,39 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
     }
 
+    // ---- downloading many areas, one after another (Settings › Offline maps › Download many areas) ----
+    private var manyJob: Job? = null
+    /** While a "download many" runs: how many of its areas are done, and how many it has in all (0 when none is running). */
+    var manyDone by mutableStateOf(0)
+    var manyTotal by mutableStateOf(0)
+    var manyNote by mutableStateOf("")
+
+    /** Downloads each of [regions] that isn't here yet, one at a time, stopping if the unit runs out of room. */
+    fun downloadMany(regions: List<PackRegion>, sizes: Map<String, Long>) {
+        if (manyJob?.isActive == true) return
+        val todo = regions.filter { it.id !in installedPacks() && (sizes.isEmpty() || it.id in sizes) }
+        if (todo.isEmpty()) { manyNote = L.t("All of these are already downloaded"); return }
+        manyNote = ""; manyDone = 0; manyTotal = todo.size
+        manyJob = scope.launch {
+            try {
+                for (r in todo) {
+                    while (packBusy) delay(1000L)
+                    // room for this one, with 1 GB spare
+                    val need = (sizes[r.id] ?: 0L) + 1_000_000_000L
+                    val free = withContext(Dispatchers.IO) { try { android.os.StatFs(OfflineRouter.packsRoot(ctx).path).availableBytes } catch (e: Exception) { Long.MAX_VALUE } }
+                    if (free < need) { manyNote = L.t("Stopped: not enough room on this device for {0}", r.name); break }
+                    downloadRegion(r)
+                    delay(500L)
+                    while (packBusy) delay(1000L)
+                    manyDone++
+                }
+                if (manyNote.isBlank()) manyNote = L.t("Finished: {0} areas downloaded", manyDone)
+            } finally { manyTotal = 0 }
+        }
+    }
+
+    fun stopDownloadMany() { manyJob?.cancel(); manyJob = null; manyTotal = 0; manyNote = L.t("Stopped. Areas already downloaded are kept") }
+
     /** Removes one downloaded area. */
     fun deletePack(id: String) {
         if (packBusy && packDownloading == id) return

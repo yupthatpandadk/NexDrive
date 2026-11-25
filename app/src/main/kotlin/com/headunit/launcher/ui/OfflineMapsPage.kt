@@ -136,6 +136,7 @@ internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine) {
         if (engine.packBusy) LinearProgressIndicator(color = c.accent, trackColor = c.tile, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (engine.packStatus.isNotBlank()) SNote((engine.packDownloading?.let { PackRegions.byId(it).name + ": " } ?: "") + engine.packStatus + if (engine.packBusy) L.t(" · you can leave this page") else "")
     }
+    DownloadManyGroup(engine, have, free)
     SGroup(L.t("Without signal")) {
         SToggle(prefs, L.t("Offline mode"), PreferenceKeys.OFFLINE_MODE, false,
             L.t("Nothing goes online: no traffic, weather or online search, and the app stops looking for a signal. Routes, search, limits and cameras come from your downloaded pack. Downloads you start still work"))
@@ -145,4 +146,41 @@ internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine) {
             L.t("Auto: with no signal Mapbox's map carries on with the areas it has stored (where you've been recently, and saved Mapbox areas); the downloaded pack's map takes over only where Mapbox has nothing, and the online map comes back with signal")) { prefs.put(PreferenceKeys.OFF_MAP, it); engine.restyle() }
     }
     if (picking) PackPickerDialog(region, { prefs.put(PreferenceKeys.PACK_REGION, it.id) }, engine.fix?.pos ?: engine.map.center()) { picking = false }
+}
+
+/** Download every area at once, or every area in one part of the world, one after another. */
+@Composable
+private fun DownloadManyGroup(engine: NavEngine, have: List<String>, free: Long) {
+    val sizes by androidx.compose.runtime.produceState(emptyMap<String, Long>()) { value = withContext(Dispatchers.IO) { PackRegions.fetchSizes() } }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    SGroup(L.t("Download many areas"), footer = L.t("The areas download one after another, best on Wi-Fi and with the device plugged in. Regions inside a country are left out, since the whole country is included.")) {
+        if (free >= 0) SNote(L.t("Free space on this device: {0}", fmtSize(free)))
+        val running = engine.manyTotal > 0
+        if (running) {
+            SItem(L.t("Downloading area {0} of {1}", (engine.manyDone + 1).coerceAtMost(engine.manyTotal), engine.manyTotal),
+                engine.packDownloading?.let { PackRegions.byId(it).name } ?: "") { SButton(L.t("Stop")) { engine.stopDownloadMany() } }
+            LinearProgressIndicator(progress = { engine.manyDone / engine.manyTotal.toFloat() }, color = LocalVw.current.accent, trackColor = LocalVw.current.tile,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+        }
+        val options = listOf<Pair<String?, String>>(null to L.t("Every area (the whole world)")) + PackRegions.groups.map { it to L.t("All of {0}", L.t(it)) }
+        for ((group, label) in options) {
+            val list = PackRegions.everyArea(group).filter { sizes.isEmpty() || it.id in sizes }
+            val left = list.filter { it.id !in have }
+            val bytes = left.sumOf { sizes[it.id] ?: 0L }
+            val key = group ?: "*"
+            val sub = if (sizes.isEmpty()) L.t("{0} areas · working out the size…", list.size)
+                else if (left.isEmpty()) L.t("{0} areas · all downloaded", list.size)
+                else L.t("{0} areas · {1} to download", left.size, fmtSize(bytes))
+            SItem(label, sub) {
+                if (!running && left.isNotEmpty() && sizes.isNotEmpty()) {
+                    if (confirm == key) {
+                        SButton(L.t("Yes, download"), primary = true) { confirm = null; engine.downloadMany(list, sizes) }
+                        SButton(L.t("Cancel")) { confirm = null }
+                    } else SButton(L.t("Download")) { confirm = key }
+                }
+            }
+            if (confirm == key && free in 0 until bytes) SNote(L.t("That's more than the free space ({0}): it stops when the device is full.", fmtSize(free)))
+        }
+        if (!running && engine.manyNote.isNotBlank()) SNote(engine.manyNote)
+    }
 }

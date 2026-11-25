@@ -9,7 +9,22 @@ object I18nDa {
         "No saved places found in that file" to "Der blev ikke fundet gemte steder i denne fil",
         "Good morning" to "Godmorgen",
         "Good afternoon" to "God eftermiddag",
-        "Good evening" to "God aften"
+        "Good evening" to "God aften",
+        "Download many areas" to "Hent mange områder",
+        "The areas download one after another, best on Wi-Fi and with the device plugged in. Regions inside a country are left out, since the whole country is included." to "Områderne hentes ét ad gangen, helst på Wi-Fi og med enheden tilsluttet strøm. Regioner inde i et land springes over, da hele landet er med.",
+        "Free space on this device: {0}" to "Ledig plads på enheden: {0}",
+        "Downloading area {0} of {1}" to "Henter område {0} af {1}",
+        "Every area (the whole world)" to "Alle områder (hele verden)",
+        "All of {0}" to "Hele {0}",
+        "{0} areas · working out the size…" to "{0} områder · beregner størrelsen…",
+        "{0} areas · all downloaded" to "{0} områder · alle hentet",
+        "{0} areas · {1} to download" to "{0} områder · {1} at hente",
+        "Yes, download" to "Ja, hent",
+        "That's more than the free space ({0}): it stops when the device is full." to "Det er mere end den ledige plads ({0}): den stopper, når enheden er fuld.",
+        "All of these are already downloaded" to "Alle disse er allerede hentet",
+        "Stopped: not enough room on this device for {0}" to "Stoppet: ikke plads nok på enheden til {0}",
+        "Finished: {0} areas downloaded" to "Færdig: {0} områder hentet",
+        "Stopped. Areas already downloaded are kept" to "Stoppet. Områder der allerede er hentet, beholdes"
     )
 
     private fun p0(): List<Pair<String, String>> = listOf(

@@ -4,6 +4,7 @@ What's changed in NexDrive, newest first. The first section is shown in the app'
 
 ## 1.1
 
+- Settings › Offline maps › Download many areas: every area at once, or all of one part of the world, with the size shown first
 - New NexDrive look: deep navy panels and the logo's blue-to-cyan colours throughout
 - The turn card is now a blue gradient, and the route line matches
 - A greeting and the slogan at the top of the home sheet
