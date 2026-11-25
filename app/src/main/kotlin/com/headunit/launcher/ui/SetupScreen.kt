@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ForkRight
+import androidx.compose.material.icons.rounded.Traffic
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Navigation
@@ -90,22 +95,30 @@ private fun SetupBody(prefs: Prefs, engine: NavEngine, onDone: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     val last = setupSteps.size - 1
     fun finish() { engine.results = emptyList(); prefs.put(PreferenceKeys.SETUP_DONE, true); prefs.put(PreferenceKeys.FORCESETUP, false); onDone() }
-    Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.Center) {
-        Column(
-            Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(24.dp).shadow(16.dp, RoundedCornerShape(32.dp)).clip(RoundedCornerShape(32.dp))
-                .background(c.panel).border(1.dp, c.line, RoundedCornerShape(32.dp)).padding(28.dp),
-        ) {
-            // progress dots
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // a soft glow of the brand blue behind everything
+    val glow = androidx.compose.ui.graphics.Brush.radialGradient(listOf(NexBlue.copy(alpha = 0.22f), Color.Transparent), radius = 1400f,
+        center = androidx.compose.ui.geometry.Offset(0f, 0f))
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(c.bg).background(glow), contentAlignment = Alignment.Center) {
+        // phones: the whole screen; wide head units: a card in the middle
+        val wide = maxWidth >= 600.dp
+        val outer = if (wide) Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(24.dp).shadow(16.dp, RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(32.dp)).background(c.panel).border(1.dp, c.line, RoundedCornerShape(32.dp)).padding(28.dp)
+        else Modifier.fillMaxSize().androidxSafe().padding(horizontal = 22.dp, vertical = 16.dp)
+        Column(outer) {
+            // progress, and Skip
+            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 setupSteps.indices.forEach { i ->
-                    val w by androidx.compose.animation.core.animateDpAsState(if (i == step) 28.dp else 8.dp, androidx.compose.animation.core.tween(220), label = "dot")
-                    Box(Modifier.height(8.dp).width(w).clip(RoundedCornerShape(50)).background(if (i <= step) c.accent else c.tile))
+                    val w by androidx.compose.animation.core.animateDpAsState(if (i == step) 26.dp else 8.dp, androidx.compose.animation.core.tween(220), label = "dot")
+                    Box(Modifier.height(8.dp).width(w).clip(RoundedCornerShape(50))
+                        .then(if (i <= step) Modifier.background(NexGradient) else Modifier.background(c.tile)))
                 }
                 Box(Modifier.weight(1f))
-                if (step < last) Text(L.t("Skip setup"), color = c.sub, fontSize = 14.sp, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { finish() }.padding(horizontal = 12.dp, vertical = 6.dp))
+                if (step < last) Text(L.t("Skip setup"), color = c.sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { finish() }.padding(horizontal = 10.dp, vertical = 6.dp))
             }
             androidx.compose.animation.AnimatedContent(
                 targetState = step,
+                modifier = if (wide) Modifier else Modifier.weight(1f),
                 transitionSpec = {
                     val dir = if (targetState > initialState) 1 else -1
                     (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) +
@@ -114,36 +127,46 @@ private fun SetupBody(prefs: Prefs, engine: NavEngine, onDone: () -> Unit) {
                 },
                 label = "setup",
             ) { s ->
-                Column(Modifier.fillMaxWidth().padding(top = 22.dp).heightIn(min = 300.dp, max = 470.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(54.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                            Icon(setupSteps[s].icon, null, tint = c.accent, modifier = Modifier.size(28.dp))
-                        }
+                Column(Modifier.fillMaxWidth().padding(top = 18.dp).then(if (wide) Modifier.heightIn(min = 300.dp, max = 470.dp) else Modifier.fillMaxSize())
+                    .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (s == 0) WelcomeStep()
+                    else {
                         // (NexDrive on Play: the keys step is the choice between Plus and the free version)
                         val plusStep = s == 1 && com.headunit.launcher.Plus.offered
-                        Column(Modifier.padding(start = 16.dp)) {
-                            Text(if (plusStep) L.t("How you'd like to navigate") else setupSteps[s].title, color = c.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Text(if (plusStep) L.t("NexDrive Plus or the free version") else setupSteps[s].sub, color = c.sub, fontSize = 14.sp)
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(NexGradient), contentAlignment = Alignment.Center) {
+                            Icon(setupSteps[s].icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
                         }
-                    }
-                    when (s) {
-                        0 -> WelcomeStep()
-                        1 -> if (com.headunit.launcher.Plus.offered) PlusStep() else KeyStep(prefs, engine)
-                        2 -> HomeWorkStep(engine)
-                        3 -> PackStep(prefs, engine)
-                        else -> PermissionStep()
+                        Column {
+                            Text(if (plusStep) L.t("How you'd like to navigate") else setupSteps[s].title, color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 32.sp)
+                            Text(if (plusStep) L.t("NexDrive Plus or the free version") else setupSteps[s].sub, color = c.sub, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        when (s) {
+                            1 -> if (com.headunit.launcher.Plus.offered) PlusStep() else KeyStep(prefs, engine)
+                            2 -> HomeWorkStep(engine)
+                            3 -> PackStep(prefs, engine)
+                            else -> PermissionStep()
+                        }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (step > 0) SButton(L.t("Back")) { engine.results = emptyList(); step-- }
-                Box(Modifier.weight(1f))
-                if (step < last) SButton(if (step == 0) L.t("Get started") else L.t("Next"), primary = true) { engine.results = emptyList(); step++ }
-                else SButton(L.t("Start driving"), primary = true) { finish() }
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (step > 0) Box(Modifier.height(56.dp).clip(RoundedCornerShape(50)).background(c.tile).clickable { engine.results = emptyList(); step-- }
+                    .padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+                    Text(L.t("Back"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                val label = if (step == 0) L.t("Get started") else if (step < last) L.t("Next") else L.t("Start driving")
+                Box(Modifier.weight(1f).height(56.dp).shadow(10.dp, RoundedCornerShape(50), ambientColor = NexBlue, spotColor = NexBlue)
+                    .clip(RoundedCornerShape(50)).background(NexGradient)
+                    .clickable { engine.results = emptyList(); if (step < last) step++ else finish() }, contentAlignment = Alignment.Center) {
+                    Text(label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
             }
         }
     }
 }
+
+/** Keeps the setup clear of the status bar and the navigation bar on phones. */
+private fun Modifier.androidxSafe(): Modifier = this.then(Modifier.statusBarsPadding().navigationBarsPadding())
 
 @Composable
 private fun SetupPoint(text: String) {
@@ -154,14 +177,58 @@ private fun SetupPoint(text: String) {
     }
 }
 
+/** NexDrive's N, in the logo's blue-to-cyan gradient. */
+@Composable
+internal fun NexLogo(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        // the mark's outline, in a 40 x 56 box
+        val pts = listOf(0f to 6.5f, 23.2f to 33.4f, 40.2f to 0f, 40.2f to 37.1f, 23.2f to 56f, 9.6f to 32.8f, 9.6f to 44.7f, 0f to 44.7f)
+        val k = minOf(size.width / 40.2f, size.height / 56f)
+        val ox = (size.width - 40.2f * k) / 2f; val oy = (size.height - 56f * k) / 2f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            pts.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(ox + x * k, oy + y * k) else lineTo(ox + x * k, oy + y * k) }
+            close()
+        }
+        drawPath(path, androidx.compose.ui.graphics.Brush.linearGradient(listOf(NexBlue, Color(0xFF5BD3FA)),
+            start = androidx.compose.ui.geometry.Offset(ox, oy + 44.7f * k), end = androidx.compose.ui.geometry.Offset(ox + 40.2f * k, oy)))
+    }
+}
+
+/** One thing NexDrive does, on its own card with an icon. */
+@Composable
+private fun FeatureCard(icon: ImageVector, tint: Color, text: String) {
+    val c = LocalVw.current
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.tile).border(1.dp, c.line, RoundedCornerShape(18.dp))
+        .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
+        }
+        Text(text, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp, modifier = Modifier.padding(start = 14.dp))
+    }
+}
+
 @Composable
 private fun WelcomeStep() {
     val c = LocalVw.current
-    Text(L.t("NexDrive is built for the car: big, clear guidance on Mapbox's 3D map, with live traffic, UK speed limits and cameras, and routes and search that keep working with no signal."), color = c.text, fontSize = 16.sp)
-    SetupPoint(L.t("Live traffic and faster routes as you drive"))
-    SetupPoint(L.t("Lane guidance, junction signs and speed warnings"))
-    SetupPoint(L.t("Offline routes and search for when signal drops"))
-    Text(L.t("Everything here can be changed later in Settings."), color = c.sub, fontSize = 13.sp)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.padding(top = 6.dp).size(96.dp).shadow(18.dp, RoundedCornerShape(28.dp), ambientColor = NexBlue, spotColor = NexBlue)
+            .clip(RoundedCornerShape(28.dp)).background(c.panel).border(1.dp, c.line, RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
+            NexLogo(Modifier.size(width = 44.dp, height = 58.dp))
+        }
+        Text(L.t("Welcome to NexDrive"), color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 20.dp))
+        val slogan = com.headunit.launcher.BuildConfig.APP_SLOGAN
+        if (slogan.isNotBlank()) Text(slogan.uppercase(), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp,
+            modifier = Modifier.padding(top = 6.dp))
+        Text(L.t("A few quick steps and you're ready to drive"), color = c.sub, fontSize = 15.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+    }
+    Spacer(Modifier.height(4.dp))
+    FeatureCard(Icons.Rounded.Traffic, Color(0xFF5BD3FA), L.t("Live traffic and faster routes as you drive"))
+    FeatureCard(Icons.Rounded.ForkRight, Color(0xFFB79CFF), L.t("Lane guidance, junction signs and speed warnings"))
+    FeatureCard(Icons.Rounded.CloudOff, Color(0xFF6FE3A0), L.t("Offline routes and search for when signal drops"))
+    Text(L.t("Everything here can be changed later in Settings."), color = c.sub, fontSize = 13.sp,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
