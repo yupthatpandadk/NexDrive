@@ -109,11 +109,17 @@ jobs:
         run: |
           set -euo pipefail
           REPO="${{ github.repository }}"
-          cp app/build/outputs/apk/release/NexDrive-public.apk NexDrive-TEST.apk
+          NAME="NexDrive-TEST-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/NexDrive-public.apk "$NAME"
           gh release view test --repo "$REPO" > /dev/null 2>&1 || \
             gh release create test --repo "$REPO" --prerelease --latest=false --title "NexDrive test version" \
               --notes "Signed with a throwaway key: uninstall it before installing a real version."
-          gh release upload test NexDrive-TEST.apk --repo "$REPO" --clobber
+          # each test build gets its own file name (replacing a file in place sometimes fails on GitHub's side), retried once
+          gh release upload test "$NAME" --repo "$REPO" || { sleep 20; gh release upload test "$NAME" --repo "$REPO" --clobber; }
+          # then the older test files are removed (a failure here doesn't matter)
+          for old in $(gh release view test --repo "$REPO" --json assets --jq '.assets[].name' | grep -v "^${NAME}$"); do
+            gh release delete-asset test "$old" --repo "$REPO" --yes || true
+          done
 
       - uses: actions/upload-artifact@v4
         continue-on-error: true
