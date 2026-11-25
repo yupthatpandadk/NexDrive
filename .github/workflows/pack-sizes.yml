@@ -1,0 +1,23 @@
+name: List offline map pack sizes
+
+# Lists every offline map pack and its download size (run it by hand from the Actions tab).
+on:
+  workflow_dispatch:
+
+jobs:
+  sizes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: List the packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          MAIN=$(grep '^mapPacksRepo=' gradle.properties | cut -d= -f2)
+          UK=$(grep '^mapPacksRepoUk=' gradle.properties | cut -d= -f2)
+          for R in "$MAIN" "$UK"; do
+            gh api --paginate "repos/$R/releases?per_page=100" \
+              --jq ".[] | select(.tag_name|startswith(\"pack-\")) | \"PACK\t$R\t\(.tag_name)\t\([.assets[].size]|add)\t\([.assets[].name]|join(\",\"))\""
+          done | tee sizes.tsv
+          awk -F'\t' '{s+=$4} END {printf "TOTAL %.1f GB in %d packs\n", s/1e9, NR}' sizes.tsv
