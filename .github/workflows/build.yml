@@ -60,6 +60,8 @@ jobs:
             # won't install over it, so uninstall a test version before installing a real one)
             echo "::warning::No signing key in Secrets: building a TEST version only (see SETUP.md to add your key)."
             echo "TEST_BUILD=1" >> "$GITHUB_ENV"
+            # test versions all use the same test key (test-signing.keystore in the repo), so each one installs over the last
+            cp test-signing.keystore "$GITHUB_WORKSPACE/signing.keystore"
             exit 0
           fi
           printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d ' \n\r' | base64 --decode > "$GITHUB_WORKSPACE/signing.keystore"
@@ -84,9 +86,9 @@ jobs:
       - name: Build the APK
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD || 'nexdrive-test' }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD || 'nexdrive-test' }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS || 'nexdrivetest' }}
         run: gradle :app:assembleRelease
 
       - name: Check the APK is signed with your key
