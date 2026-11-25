@@ -1447,7 +1447,7 @@ internal fun ImmTurnCard(
     // only runs in the last 80 m, so the screen isn't redrawn constantly the rest of the time
     // read only while drawing, so the pulse repaints the card without recomposing it 60 times a second
     val pulse = rememberPulse(alive && t.dist < 80.0, 650)
-    val glowCol = Color(0xFF7FFFE6)
+    val glowCol = Color(0xFF7FDCFF)
     // Settings › sizes › Turn arrow size and Turn card height (ZarulOfficial #317): the arrow on its own, and how much room there
     // is above and below the writing (70% is a tight card, 130% a roomy one)
     val arrowK = engine.prefs.i(if (car) PreferenceKeys.CAR_TURN_ARROW else PreferenceKeys.TURN_ARROW, 100).coerceIn(80, 200) / 100f
@@ -1459,7 +1459,8 @@ internal fun ImmTurnCard(
             .graphicsLayer { scaleX = grow; scaleY = grow; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) }
             .shadow((if (compact) 5f else 12f + 14f * glow).dp, shape, ambientColor = glowCol, spotColor = glowCol)
             .clip(shape)
-            .background(androidx.compose.ui.graphics.lerp(Teal, Color(0xFF14C9A6), 0.35f * glow))
+            // the brand gradient, blue to cyan (brightening a little as the turn comes up)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(Teal, Color(0xFF4A90FF), 0.35f * glow), NexCyan)))
             .border(1.5.dp, Color.White.copy(alpha = 0.18f + 0.25f * glow), shape)
             .drawWithContent {
                 drawContent()
@@ -1835,6 +1836,8 @@ private fun HomeSheet(engine: NavEngine, media: Boolean, screenH: Dp, onOffline:
         }
         if (engine.cruisePillWanted) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CruisePill(engine) }
         if (media) MediaBar()
+        // opened and parked: a greeting and the slogan at the top
+        if (open && !cruising) HomeGreeting()
         // around the time you usually set off for Home or Work: when to leave today, with the traffic
         DepartureNudge(engine)
         // at a glance: the weather now and the cheapest fuel near you
@@ -1857,6 +1860,19 @@ private fun HomeSheet(engine: NavEngine, media: Boolean, screenH: Dp, onOffline:
                 SlotTraffic(engine)
                 ImmQuick(engine, showSaved = true, listAlways = true, parked = false) }
         }
+    }
+}
+
+/** "Good afternoon" and the app's slogan, at the top of the opened home sheet. */
+@Composable
+private fun HomeGreeting() {
+    val c = LocalVw.current
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val hello = when (hour) { in 5..11 -> L.t("Good morning"); in 12..17 -> L.t("Good afternoon"); else -> L.t("Good evening") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+        Text(hello, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        val slogan = com.headunit.launcher.BuildConfig.APP_SLOGAN
+        if (slogan.isNotBlank()) Text(slogan, color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, maxLines = 1)
     }
 }
 

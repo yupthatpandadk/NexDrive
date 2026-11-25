@@ -6,7 +6,10 @@ object I18nDa {
         "Import Google Maps" to "Importér fra Google Maps",
         "Choose a Saved Places.json file from Google Takeout" to "Vælg filen Saved Places.json fra Google Takeout",
         "Imported {0} · already saved {1}" to "Importeret {0} · {1} allerede gemt",
-        "No saved places found in that file" to "Der blev ikke fundet gemte steder i denne fil"
+        "No saved places found in that file" to "Der blev ikke fundet gemte steder i denne fil",
+        "Good morning" to "Godmorgen",
+        "Good afternoon" to "God eftermiddag",
+        "Good evening" to "God aften"
     )
 
     private fun p0(): List<Pair<String, String>> = listOf(

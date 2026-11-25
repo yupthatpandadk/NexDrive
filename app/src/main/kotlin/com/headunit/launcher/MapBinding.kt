@@ -3174,7 +3174,7 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     private fun sevColor(im: Boolean = false, day: Boolean = false): Expression {
         fun rgba(hex: String): String { val c = android.graphics.Color.parseColor(hex)
             return "\"rgba(${android.graphics.Color.red(c)},${android.graphics.Color.green(c)},${android.graphics.Color.blue(c)},${String.format(java.util.Locale.US, "%.3f", android.graphics.Color.alpha(c) / 255.0)})\"" }
-        val base = rgba(customRouteCol() ?: if (day) "#2A7BE4" else if (im) "#2FC4F5" else "#4CC9FF")
+        val base = rgba(customRouteCol() ?: if (day) "#2D74E8" else if (im) "#5BD3FA" else "#4CC9FF")
         return Expression.fromRaw("[\"interpolate\",[\"linear\"],[\"to-number\",[\"get\",\"sev\"],0],0,$base,1,${rgba(if (im) "#F9AB00" else "#FFB020")},2,${rgba(if (im) "#D93025" else "#FF4D4D")}]")
     }
 

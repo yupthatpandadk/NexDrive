@@ -24,8 +24,9 @@ data class Vw(
     val mapTint: Color = Color.Transparent,
 )
 
-val DarkVw = Vw(true, Color(0xFF08090B), Color(0xFF232326), Color(0xFF303034), Color(0xFFF4F5F7), Color(0xFF9A9AA3), Color(0xFF3FA9F5), Color(0xFF3C3C41), Color(0xFF2A2A2D), Color(0xFF151517))
-val LightVw = Vw(false, Color(0xFFB0B8C8), Color(0xFFE6E9F0), Color(0xFFD9DDE7), Color(0xFF14171C), Color(0xFF59616D), Color(0xFF0B79D0), Color(0xFFBCC2CB), Color(0xFFD9DDE3), Color(0xFFE8EBEF))
+// NexDrive: deep navy, with the logo's blue-to-cyan as the accent
+val DarkVw = Vw(true, Color(0xFF0B111C), Color(0xFF141D2D), Color(0xFF1A2539), Color(0xFFEAF2FF), Color(0xFF8FA6C8), Color(0xFF4BB8F7), Color(0xFF22314A), Color(0xFF121A29), Color(0xFF0F1724))
+val LightVw = Vw(false, Color(0xFFB0B8C8), Color(0xFFE6E9F0), Color(0xFFD9DDE7), Color(0xFF14171C), Color(0xFF59616D), Color(0xFF2D74E8), Color(0xFFBCC2CB), Color(0xFFD9DDE3), Color(0xFFE8EBEF))
 
 val LocalVw = staticCompositionLocalOf { DarkVw }
 
