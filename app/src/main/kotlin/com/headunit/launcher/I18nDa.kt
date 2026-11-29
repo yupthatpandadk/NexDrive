@@ -35,7 +35,9 @@ object I18nDa {
         "Free from openchargemap.org (sign in, then My profile › My apps): many more chargers, with their network and power" to "Gratis fra openchargemap.org (log ind, derefter My profile › My apps): mange flere ladere, med netværk og effekt",
         "Paste the key here" to "Indsæt nøglen her",
         "Pick the networks you charge with: charger searches and charging stops then only show theirs. Pick none to see every charger." to "Vælg de netværk, du lader hos: søgninger efter ladere og ladestop viser så kun deres. Vælg ingen for at se alle ladere.",
-        "No chargers from your chosen networks found. Change them in Settings › Fuel & charging" to "Ingen ladere fra dine valgte netværk fundet. Skift dem under Indstillinger › Brændstof og opladning"
+        "No chargers from your chosen networks found. Change them in Settings › Fuel & charging" to "Ingen ladere fra dine valgte netværk fundet. Skift dem under Indstillinger › Brændstof og opladning",
+        "Show chargers along the route" to "Vis ladere langs ruten",
+        "Green pins on the map for the chargers along your route (the first 400 km), from your chosen networks" to "Grønne nåle på kortet for ladere langs din rute (de første 400 km), fra dine valgte netværk"
     )
 
     private fun p0(): List<Pair<String, String>> = listOf(

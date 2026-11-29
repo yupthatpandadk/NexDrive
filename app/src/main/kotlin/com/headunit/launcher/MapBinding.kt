@@ -2774,6 +2774,12 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
         addL(st, SymbolLayer("dl-hazards", "dl-hazards")
             .iconImage(Expression.get("img")).iconAllowOverlap(true).iconIgnorePlacement(true).iconEmissiveStrength(1.0)
             .iconSize(Expression.fromRaw(HAZ_SIZE)))
+        // chargers along the route (electric cars), from zoom 8
+        addImg(st, "dl-charger-pin", chargerBitmap())
+        addS(st, GeoJsonSource.Builder("dl-chargers").featureCollection(empty()).build())
+        addL(st, SymbolLayer("dl-chargers-l", "dl-chargers").iconImage("dl-charger-pin").iconAllowOverlap(true).iconIgnorePlacement(true)
+            .iconPitchAlignment(IconPitchAlignment.VIEWPORT).iconEmissiveStrength(1.0).minZoom(8.0).iconSize(zoomed(1.0, 8 to 0.32, 11 to 0.42, 14 to 0.55, 17 to 0.65)))
+        pushChargers()
         // where you parked (on the phone, after Android Auto disconnects)
         addImg(st, "dl-car-pin", parkedBitmap())
         addS(st, GeoJsonSource.Builder("dl-parked").featureCollection(FeatureCollection.fromFeatures(
@@ -3188,6 +3194,35 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     }
 
     private var cams: List<LL> = emptyList()
+
+    /** Chargers along the route (electric cars), drawn as green bolt pins. */
+    private var chargerPins: List<LL> = emptyList()
+
+    fun setChargers(list: List<LL>) {
+        main0.post { if (list != chargerPins) { chargerPins = list; pushChargers() } }
+    }
+
+    private fun pushChargers() {
+        val s = src("dl-chargers") ?: return
+        try { s.featureCollection(FeatureCollection.fromFeatures(chargerPins.take(300).map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })) } catch (e: Exception) { }
+    }
+
+    /** A round green pin with a white lightning bolt. */
+    private fun chargerBitmap(): Bitmap {
+        val n = 96
+        val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = android.graphics.Color.argb(80, 0, 0, 0); c.drawCircle(n / 2f, n / 2f + 3f, n / 2f - 4f, p)
+        p.color = android.graphics.Color.WHITE; c.drawCircle(n / 2f, n / 2f, n / 2f - 6f, p)
+        p.color = android.graphics.Color.parseColor("#1FA463"); c.drawCircle(n / 2f, n / 2f, n / 2f - 12f, p)
+        p.color = android.graphics.Color.WHITE
+        val bolt = Path().apply {
+            moveTo(53f, 20f); lineTo(30f, 53f); lineTo(46f, 53f); lineTo(41f, 76f); lineTo(66f, 41f); lineTo(50f, 41f); close()
+        }
+        c.drawPath(bolt, p)
+        return bmp
+    }
 
     /** The speed cameras around you, shown on the map whether or not you're on a route. */
     // ---- number-plate (ALPR) cameras: where they are and what they are ("Flock Safety"), from OpenStreetMap ----

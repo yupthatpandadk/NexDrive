@@ -14,6 +14,8 @@ data class ChargeProvider(val id: String, val name: String, val match: List<Stri
 object ChargeProviders {
     const val KEY = "evproviders"
     const val FAST_KEY = "evfastonly"
+    /** Show chargers along the route as pins on the map. */
+    const val ROUTE_KEY = "evroutechargers"
     /** Open Charge Map's free API key (optional): more chargers, with their network and power. */
     const val OCM_KEY = "ocmkey"
 

@@ -1230,6 +1230,7 @@ private fun FuelSection(prefs: Prefs, engine: NavEngine) {
         // the charging networks you use, and where charger locations come from
         var pickNets by remember { mutableStateOf(false) }
         SItem(L.t("Charging providers"), com.headunit.launcher.ChargeProviders.summary(prefs), onClick = { pickNets = true }) { SButton(L.t("Choose")) { pickNets = true } }
+        SToggle(prefs, L.t("Show chargers along the route"), com.headunit.launcher.ChargeProviders.ROUTE_KEY, true, L.t("Green pins on the map for the chargers along your route (the first 400 km), from your chosen networks"))
         SToggle(prefs, L.t("Fast chargers only (50 kW or more)"), com.headunit.launcher.ChargeProviders.FAST_KEY, false, L.t("Chargers whose power isn't known are still shown"))
         SFieldItem(L.t("Open Charge Map key (optional)"), prefs.s(com.headunit.launcher.ChargeProviders.OCM_KEY, ""),
             L.t("Free from openchargemap.org (sign in, then My profile › My apps): many more chargers, with their network and power"), placeholder = L.t("Paste the key here")) { prefs.put(com.headunit.launcher.ChargeProviders.OCM_KEY, it.trim()) }

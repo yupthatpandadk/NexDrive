@@ -1091,6 +1091,42 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** Open Charge Map's API key, if one has been added (Settings › Fuel & charging). */
     fun ocmKey(): String = prefs.s(ChargeProviders.OCM_KEY, "").trim()
 
+    // ---- chargers along the route, as pins on the map (electric cars; Settings › Fuel & charging) ----
+    private var routeChargersSig: String = ""
+    private var routeChargersJob: Job? = null
+    @Suppress("unused")
+    private val routeChargersWatch: Job = scope.launch {
+        // a new route, another route picked, or the networks / fast-only / fuel changed: look again
+        androidx.compose.runtime.snapshotFlow {
+            listOf(route, prefs.s(PreferenceKeys.FUEL_TYPE, "E10"), prefs.b(ChargeProviders.ROUTE_KEY, true), prefs.s(ChargeProviders.KEY, ""),
+                prefs.b(ChargeProviders.FAST_KEY, false), prefs.s(ChargeProviders.OCM_KEY, ""))
+        }.collect { showRouteChargers() }
+    }
+
+    private fun showRouteChargers() {
+        val r = route
+        val on = r != null && prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV" && prefs.b(ChargeProviders.ROUTE_KEY, true)
+        val sig = if (!on) "" else listOf(System.identityHashCode(r), prefs.s(ChargeProviders.KEY, ""), prefs.b(ChargeProviders.FAST_KEY, false), ocmKey()).joinToString("|")
+        if (sig == routeChargersSig) return
+        routeChargersSig = sig
+        routeChargersJob?.cancel()
+        map.setChargers(emptyList())
+        if (!on || r == null || !online()) return
+        routeChargersJob = scope.launch {
+            val list = withContext(Dispatchers.IO) {
+                try {
+                    // the first 400 km of the route, chargers within about a kilometre of it
+                    val line = RouteExtras.line(r, 0.0, minOf(r.len, 400_000.0), 2000.0, 80)
+                    val key = ocmKey()
+                    val ocm = if (key.isNotBlank()) (try { OpenChargeMap.along(key, line, 1500) } catch (e: Exception) { emptyList() }) else emptyList()
+                    val osm = try { Overpass.nearbyAlong("charging", line, 1000) } catch (e: Exception) { emptyList() }
+                    OpenChargeMap.merge(ocm, osm).filter { ChargeProviders.allows(it, prefs) }
+                } catch (e: Exception) { emptyList() }
+            }
+            if (route === r) map.setChargers(list.map { it.place.pos })
+        }
+    }
+
     // ---- downloading many areas, one after another (Settings › Offline maps › Download many areas) ----
     private var manyJob: Job? = null
     /** While a "download many" runs: how many of its areas are done, and how many it has in all (0 when none is running). */
