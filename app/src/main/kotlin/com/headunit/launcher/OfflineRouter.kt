@@ -394,6 +394,50 @@ object OfflineRouter {
     // one per list (keyed by its file)
     private val placeCaches = java.util.concurrent.ConcurrentHashMap<String, PlaceCache>()
 
+    // ---- the town each search result is in ("University · Roskilde"), so two places with the same name can be told apart ----
+    private class Town(val name: String, val lat: Double, val lon: Double)
+    private val townCaches = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Town>>>()
+
+    /** The cities and towns in a pack's search list (read once, then kept). */
+    private fun towns(f: File): List<Town> {
+        val stamp = f.lastModified()
+        townCaches[f.path]?.let { if (it.first == stamp) return it.second }
+        val out = ArrayList<Town>(4096)
+        try {
+            f.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
+                for (line in lines) {
+                    val t1 = line.indexOf('\t'); if (t1 < 0) continue
+                    if (!(line.startsWith("City\t", t1 + 1) || line.startsWith("Town\t", t1 + 1))) continue
+                    val p = line.split('\t')
+                    if (p.size < 4) continue
+                    val la = p[2].toDoubleOrNull() ?: continue; val lo = p[3].trim().toDoubleOrNull() ?: continue
+                    out += Town(p[0], la, lo)
+                }
+            }
+        } catch (e: Throwable) { }
+        townCaches[f.path] = stamp to out
+        return out
+    }
+
+    /** Adds the nearest city or town (within 25 km) to each result's line: "University · Roskilde · offline". */
+    private fun withTowns(f: File, list: List<Place>): List<Place> {
+        if (list.isEmpty()) return list
+        val ts = towns(f)
+        if (ts.isEmpty()) return list
+        return list.map { p ->
+            if (p.sub.startsWith("City") || p.sub.startsWith("Town")) return@map p
+            var best: Town? = null; var bd = 25_000.0
+            for (t in ts) {
+                if (Math.abs(t.lat - p.pos.lat) > 0.25 || Math.abs(t.lon - p.pos.lon) > 0.45) continue
+                val d = Geo.dist(p.pos, LL(t.lat, t.lon))
+                if (d < bd) { bd = d; best = t }
+            }
+            val b = best ?: return@map p
+            if (b.name.equals(p.name, true)) p
+            else p.copy(sub = p.sub.removeSuffix(" · offline") + " · " + b.name + " · offline")
+        }
+    }
+
     /**
      * Looks the longest word you typed up in the pack's word index (names.idx: every word of every name with the place's line in
      * places.tsv, sorted), and returns those lines in file order. Null when there's no index, or the word is too common to help.
@@ -534,9 +578,9 @@ object OfflineRouter {
                     if (have >= buf.size) { base += have; have = 0 } // a line longer than the buffer cannot be real: drop it
                 }
             }
-        } catch (e: Throwable) { return top.map { it.place } }
+        } catch (e: Throwable) { return withTowns(f, top.map { it.place }) }
         if (!overflow) placeCaches[f.path] = PlaceCache(f.path, stamp, words, offs, n) else placeCaches.remove(f.path)
-        return top.map { it.place }
+        return withTowns(f, top.map { it.place })
     }
 
     // ---- offline house numbers and postcodes (sorted files, searched with a binary search so they are fast even when huge) ----

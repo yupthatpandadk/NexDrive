@@ -4,6 +4,7 @@ What's changed in NexDrive, newest first. The first section is shown in the app'
 
 ## 1.1
 
+- Offline search results show which town they're in ("University · Roskilde"), and a place in the town its name says comes first
 - Choose your charging providers (Clever, Tesla, IONITY, E.ON, Circle K and more) and "fast chargers only" in Settings › Fuel & charging
 - Optional Open Charge Map key for more chargers, with each one's network and power
 - Settings › Offline maps › Download many areas: every area at once, or all of one part of the world, with the size shown first
