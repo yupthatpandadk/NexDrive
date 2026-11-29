@@ -1088,6 +1088,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
     }
 
+    /** Open Charge Map's API key, if one has been added (Settings › Fuel & charging). */
+    fun ocmKey(): String = prefs.s(ChargeProviders.OCM_KEY, "").trim()
+
     // ---- downloading many areas, one after another (Settings › Offline maps › Download many areas) ----
     private var manyJob: Job? = null
     /** While a "download many" runs: how many of its areas are done, and how many it has in all (0 when none is running). */
@@ -3811,6 +3814,25 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                         }
                         if (out.isNotEmpty()) return@async out
                     }
+                    // chargers, with your charging networks picked (or an Open Charge Map key): Open Charge Map and OpenStreetMap together
+                    // (both say whose network each charger is on, and its power), narrowed to the networks you use
+                    if (kind == "charging" && online() && (ocmKey().isNotBlank() || ChargeProviders.filtering(prefs))) {
+                        val key = ocmKey()
+                        val got = if (alongRoute && rt != null) {
+                            val line = RouteExtras.line(rt, progress, progress + 80_000.0, 1500.0, 45)
+                            val ocm = if (key.isNotBlank()) (try { OpenChargeMap.along(key, line, 1500) } catch (e: Exception) { emptyList() }) else emptyList()
+                            val osm = try { Overpass.nearbyAlong("charging", line, 900) } catch (e: Exception) { emptyList() }
+                            OpenChargeMap.merge(ocm, osm).filter { ChargeProviders.allows(it, prefs) }.mapNotNull { n ->
+                                val pr = RouteExtras.project(rt, n.place.pos, 2000.0, progress) ?: return@mapNotNull null
+                                if (pr.first < progress - 100) null else n.copy(dist = pr.first - progress, detourMin = detour(pr.second), ahead = true)
+                            }
+                        } else {
+                            val ocm = if (key.isNotBlank()) (try { OpenChargeMap.nearby(key, centre, radius) } catch (e: Exception) { emptyList() }) else emptyList()
+                            val osm = try { Overpass.nearby("charging", centre, radius) } catch (e: Exception) { emptyList() }
+                            OpenChargeMap.merge(ocm, osm).filter { ChargeProviders.allows(it, prefs) }.map { it.copy(dist = Geo.dist(origin, it.place.pos)) }
+                        }
+                        if (got.isNotEmpty() || ChargeProviders.filtering(prefs)) return@async got
+                    }
                     // lorry parks and services that take lorries: OpenStreetMap only (TomTom's and Mapbox's place searches don't tell them apart)
                     if (kind == "lorrypark") {
                         return@async if (alongRoute && rt != null) {
@@ -3870,9 +3892,10 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     else { clearNearby(); addStop(best.place) }
                     return@launch
                 }
-                nearby = sortNearby(list).take(15)
+                nearby = sortNearby(if (kind == "charging") list.filter { ChargeProviders.allows(it, prefs) } else list).take(15)
                 if (kind == "charging") fillChargerAvailability()
-                if (nearby.isEmpty()) toast(if (alongRoute) "Nothing found along the route ahead" else "Nothing found nearby", 3000)
+                if (nearby.isEmpty()) toast(if (kind == "charging" && ChargeProviders.filtering(prefs)) L.t("No chargers from your chosen networks found. Change them in Settings › Fuel & charging")
+                    else if (alongRoute) "Nothing found along the route ahead" else "Nothing found nearby", 3500)
             } catch (e: Exception) { toast(searchFailText(e), 4500) }
             finally { nearbyBusy = false }
         }
@@ -6975,14 +6998,19 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                                 }
                             } catch (e: Exception) { }
                         }
+                        // with charging networks picked, TomTom's results are swapped for ones that say whose network they're on
+                        if (ChargeProviders.filtering(prefs)) out.clear()
                         if (out.isEmpty() && online()) {
                             val line = RouteExtras.line(r, a, b, 1500.0, 45)
-                            for (n in Overpass.nearbyAlong("charging", line, 900)) {
-                                val pr = RouteExtras.project(r, n.place.pos, 1200.0) ?: continue
+                            val key = ocmKey()
+                            val ocm = if (key.isNotBlank()) (try { OpenChargeMap.along(key, line, 1500) } catch (e: Exception) { emptyList() }) else emptyList()
+                            val osm = try { Overpass.nearbyAlong("charging", line, 900) } catch (e: Exception) { emptyList() }
+                            for (n in OpenChargeMap.merge(ocm, osm)) {
+                                val pr = RouteExtras.project(r, n.place.pos, 1500.0) ?: continue
                                 if (pr.first in a..b) out += n.copy(dist = pr.first, detourMin = detour(pr.second), ahead = true)
                             }
                         }
-                        out.filter { it.detourMin >= 0 }.minByOrNull { it.detourMin }?.let { n ->
+                        out.filter { it.detourMin >= 0 && ChargeProviders.allows(it, prefs) }.minByOrNull { it.detourMin }?.let { n ->
                             val arr = Math.round(startPct - n.dist / 1000.0 * cons / batt * 100.0).toInt().coerceAtLeast(0)
                             val mins = Math.round((80 - arr).coerceAtLeast(10) / 100.0 * batt / 50.0 * 60.0).toInt()
                             // how many are free there now, where the operator shares it

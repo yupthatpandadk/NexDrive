@@ -1227,6 +1227,13 @@ private fun FuelSection(prefs: Prefs, engine: NavEngine) {
     if (prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV") SGroup(L.t("Your electric car"), footer = L.t("With the efficiency and price filled in, each route shows roughly what it will cost to charge for. The efficiency and battery size also give the battery estimate on the trip card and the charging stop suggestions (set your battery level on the route options).")) {
         SToggle(prefs, L.t("Battery estimate on the trip card"), PreferenceKeys.EV_PCT_CARD, true, L.t("Roughly how much battery you'll arrive with, on the phone and Android Auto. It's worked out from your settings, not read from the car"))
         SToggle(prefs, L.t("Show petrol stations too"), PreferenceKeys.EV_SHOW_FUEL, false, L.t("The Fuel button on the map page (on the phone and Android Auto). Off: Charging takes its place"))
+        // the charging networks you use, and where charger locations come from
+        var pickNets by remember { mutableStateOf(false) }
+        SItem(L.t("Charging providers"), com.headunit.launcher.ChargeProviders.summary(prefs), onClick = { pickNets = true }) { SButton(L.t("Choose")) { pickNets = true } }
+        SToggle(prefs, L.t("Fast chargers only (50 kW or more)"), com.headunit.launcher.ChargeProviders.FAST_KEY, false, L.t("Chargers whose power isn't known are still shown"))
+        SFieldItem(L.t("Open Charge Map key (optional)"), prefs.s(com.headunit.launcher.ChargeProviders.OCM_KEY, ""),
+            L.t("Free from openchargemap.org (sign in, then My profile › My apps): many more chargers, with their network and power"), placeholder = L.t("Paste the key here")) { prefs.put(com.headunit.launcher.ChargeProviders.OCM_KEY, it.trim()) }
+        if (pickNets) ChargeProviderDialog(prefs) { pickNets = false }
         if (mi) SFieldItem(L.t("Efficiency (miles per kWh)"), prefs.s(PreferenceKeys.EVMPK, ""), placeholder = L.t("e.g. 3.5"), number = true) { s -> prefs.put(PreferenceKeys.EVMPK, num(s).take(5)) }
         else SFieldItem(L.t("Efficiency (km per kWh)"), prefs.s(PreferenceKeys.EVMPK, "").toDoubleOrNull()?.let { fmt1(it * 1.609344) } ?: "", placeholder = L.t("e.g. 5.6"), number = true) { s ->
             prefs.put(PreferenceKeys.EVMPK, num(s).toDoubleOrNull()?.takeIf { it > 0 }?.let { String.format(java.util.Locale.US, "%.3f", it / 1.609344) } ?: "")

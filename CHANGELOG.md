@@ -4,6 +4,8 @@ What's changed in NexDrive, newest first. The first section is shown in the app'
 
 ## 1.1
 
+- Choose your charging providers (Clever, Tesla, IONITY, E.ON, Circle K and more) and "fast chargers only" in Settings › Fuel & charging
+- Optional Open Charge Map key for more chargers, with each one's network and power
 - Settings › Offline maps › Download many areas: every area at once, or all of one part of the world, with the size shown first
 - New NexDrive look: deep navy panels and the logo's blue-to-cyan colours throughout
 - The turn card is now a blue gradient, and the route line matches

@@ -13,7 +13,11 @@ data class Nearby(val place: Place, val dist: Double, val extra: String, val pri
                   /** A charger's id for TomTom's live availability (empty when not known). */
                   val chargeId: String = "",
                   /** Live availability for a charger: "8 of 12 free", "No live info", or empty while not asked. */
-                  val free: String = "")
+                  val free: String = "",
+                  /** A charger's network / operator / brand, as the map data has it (empty when not known). */
+                  val operator: String = "",
+                  /** A charger's highest power in kW (0 when not known). */
+                  val kw: Int = 0)
 
 /** A fuel price the local way: "139.9p" in the UK, "€1.789" in the euro countries. [price] is in pence or cents a litre. */
 fun fmtFuelPrice(price: Double, unit: String): String = when (unit) {
@@ -576,6 +580,7 @@ object Overpass {
             val label = kindLabel(kind)
             val name = tags.optString("name").ifBlank { tags.optString("brand") }.ifBlank { tags.optString("operator") }.ifBlank { label }
             val extra = ArrayList<String>()
+            var chargeKw = 0; var chargeOp = ""
             when (kind) {
                 "fuel", "fuel_e85", "fuel_lpg" -> {
                     tags.optString("brand").takeIf { it.isNotBlank() && it != name }?.let { extra += it }
@@ -595,6 +600,21 @@ object Overpass {
                     if (sockets.isNotEmpty()) extra += sockets.take(3).joinToString(", ")
                     tags.optString("capacity").takeIf { it.isNotBlank() }?.let { extra += "$it points" }
                     tags.optString("operator").takeIf { it.isNotBlank() && it != name }?.let { extra += it }
+                    // the highest power any of its sockets gives ("150 kW"), for "fast chargers only"
+                    var kw = 0.0
+                    val it3 = tags.keys()
+                    while (it3.hasNext()) {
+                        val k = it3.next()
+                        if ((k.startsWith("socket:") && k.endsWith(":output")) || k == "charging_station:output") {
+                            for (part in tags.optString(k).split(';')) {
+                                val num = Regex("([0-9]+(?:[.,][0-9]+)?)").find(part)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: continue
+                                val v = if (part.contains("mw", true)) num * 1000 else if (part.contains("kw", true) || num < 1000) num else num / 1000.0
+                                kw = maxOf(kw, v)
+                            }
+                        }
+                    }
+                    if (kw > 0) { extra.add(0, "${Math.round(kw)} kW"); chargeKw = Math.round(kw).toInt() }
+                    chargeOp = listOf(tags.optString("operator"), tags.optString("brand"), tags.optString("network")).filter { it.isNotBlank() }.distinct().joinToString(" / ")
                 }
                 "parking" -> {
                     // the price where it's mapped ("£1.80/hr"), else just paid or free; then opening hours and spaces
@@ -623,7 +643,7 @@ object Overpass {
                     tags.optString("operator").takeIf { it.isNotBlank() && it != name }?.let { extra += it }
                 }
             }
-            out += Nearby(Place(name, tags.optString("addr:street"), pos), Geo.dist(c, pos), extra.joinToString(" · "))
+            out += Nearby(Place(name, tags.optString("addr:street"), pos), Geo.dist(c, pos), extra.joinToString(" · "), operator = chargeOp, kw = chargeKw)
         }
         return out
     }

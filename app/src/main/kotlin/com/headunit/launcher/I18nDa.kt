@@ -24,7 +24,18 @@ object I18nDa {
         "All of these are already downloaded" to "Alle disse er allerede hentet",
         "Stopped: not enough room on this device for {0}" to "Stoppet: ikke plads nok på enheden til {0}",
         "Finished: {0} areas downloaded" to "Færdig: {0} områder hentet",
-        "Stopped. Areas already downloaded are kept" to "Stoppet. Områder der allerede er hentet, beholdes"
+        "Stopped. Areas already downloaded are kept" to "Stoppet. Områder der allerede er hentet, beholdes",
+        "Charging providers" to "Ladeudbydere",
+        "Every network" to "Alle netværk",
+        "Choose" to "Vælg",
+        "Clear" to "Ryd",
+        "Fast chargers only (50 kW or more)" to "Kun lynladere (50 kW eller mere)",
+        "Chargers whose power isn't known are still shown" to "Ladere med ukendt effekt vises stadig",
+        "Open Charge Map key (optional)" to "Open Charge Map-nøgle (valgfri)",
+        "Free from openchargemap.org (sign in, then My profile › My apps): many more chargers, with their network and power" to "Gratis fra openchargemap.org (log ind, derefter My profile › My apps): mange flere ladere, med netværk og effekt",
+        "Paste the key here" to "Indsæt nøglen her",
+        "Pick the networks you charge with: charger searches and charging stops then only show theirs. Pick none to see every charger." to "Vælg de netværk, du lader hos: søgninger efter ladere og ladestop viser så kun deres. Vælg ingen for at se alle ladere.",
+        "No chargers from your chosen networks found. Change them in Settings › Fuel & charging" to "Ingen ladere fra dine valgte netværk fundet. Skift dem under Indstillinger › Brændstof og opladning"
     )
 
     private fun p0(): List<Pair<String, String>> = listOf(
