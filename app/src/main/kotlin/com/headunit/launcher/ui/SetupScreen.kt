@@ -94,6 +94,9 @@ private fun SetupBody(prefs: Prefs, engine: NavEngine, onDone: () -> Unit) {
     val c = LocalVw.current
     var step by rememberSaveable { mutableIntStateOf(0) }
     val last = setupSteps.size - 1
+    // the keys step is left out when the app has its own Mapbox key (unless it's the choice of Plus or the free version)
+    val noKeys = com.headunit.launcher.MapboxRest.builtIn && !com.headunit.launcher.Plus.offered
+    fun beside(from: Int, by: Int) = (from + by).let { if (it == 1 && noKeys) it + by else it }
     fun finish() { engine.results = emptyList(); prefs.put(PreferenceKeys.SETUP_DONE, true); prefs.put(PreferenceKeys.FORCESETUP, false); onDone() }
     // a soft glow of the brand blue behind everything
     val glow = androidx.compose.ui.graphics.Brush.radialGradient(listOf(NexBlue.copy(alpha = 0.22f), Color.Transparent), radius = 1400f,
@@ -107,7 +110,7 @@ private fun SetupBody(prefs: Prefs, engine: NavEngine, onDone: () -> Unit) {
         Column(outer) {
             // progress, and Skip
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                setupSteps.indices.forEach { i ->
+                setupSteps.indices.filter { !(it == 1 && noKeys) }.forEach { i ->
                     val w by androidx.compose.animation.core.animateDpAsState(if (i == step) 26.dp else 8.dp, androidx.compose.animation.core.tween(220), label = "dot")
                     Box(Modifier.height(8.dp).width(w).clip(RoundedCornerShape(50))
                         .then(if (i <= step) Modifier.background(NexGradient) else Modifier.background(c.tile)))
@@ -150,14 +153,14 @@ private fun SetupBody(prefs: Prefs, engine: NavEngine, onDone: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (step > 0) Box(Modifier.height(56.dp).clip(RoundedCornerShape(50)).background(c.tile).clickable { engine.results = emptyList(); step-- }
+                if (step > 0) Box(Modifier.height(56.dp).clip(RoundedCornerShape(50)).background(c.tile).clickable { engine.results = emptyList(); step = beside(step, -1) }
                     .padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
                     Text(L.t("Back"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 val label = if (step == 0) L.t("Get started") else if (step < last) L.t("Next") else L.t("Start driving")
                 Box(Modifier.weight(1f).height(56.dp).shadow(10.dp, RoundedCornerShape(50), ambientColor = NexBlue, spotColor = NexBlue)
                     .clip(RoundedCornerShape(50)).background(NexGradient)
-                    .clickable { engine.results = emptyList(); if (step < last) step++ else finish() }, contentAlignment = Alignment.Center) {
+                    .clickable { engine.results = emptyList(); if (step < last) step = beside(step, 1) else finish() }, contentAlignment = Alignment.Center) {
                     Text(label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }

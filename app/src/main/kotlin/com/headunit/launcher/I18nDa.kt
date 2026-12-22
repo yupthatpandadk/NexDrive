@@ -1194,6 +1194,8 @@ object I18nDa {
         "TomTom's search is the one NexDrive uses: best for UK addresses and house numbers" to "TomToms søgning er den, NexDrive bruger: bedst til adresser og husnumre",
         "For the most accurate address search, add a free TomTom key below." to "For den mest præcise adressesøgning skal du tilføje en gratis TomTom-nøgle herunder.",
         "Map accounts" to "Kortkonti",
+        "The map, routes, search and traffic work straight away: there's no Mapbox key to add." to "Kort, ruter, søgning og trafik virker med det samme: du skal ikke tilføje en Mapbox-nøgle.",
+        "The online map isn't available right now. Try again later." to "Onlinekortet er ikke tilgængeligt lige nu. Prøv igen senere.",
         "Search also finds places you saved or went to before. With no signal, routes, the map and search come from the offline pack." to "Søgning finder også steder, du har gemt eller været før. Uden signal kommer ruter, kort og søgning fra offlinepakken.",
         "TomTom API key" to "TomTom API-nøgle",
         "Using the key built into this app unless you paste another" to "Bruger nøglen indbygget i appen, medmindre du indsætter en anden",

@@ -326,16 +326,17 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             else prefs.s(PreferenceKeys.API_KEY, "").ifBlank { BuildConfig.TOMTOM_API_KEY }.trim()
     val hasKey: Boolean get() = apiKey.isNotEmpty() && !apiKey.startsWith("YOUR_")
 
-    /** Your Mapbox access token (Settings > Keys & accounts), for the Mapbox map, routes, search and traffic. */
+    /** The Mapbox access token (built into the Play edition, otherwise yours from Settings > Keys & accounts), for the Mapbox map, routes, search and traffic. */
     /**
      * NexDrive with Plus: the map, routes and traffic come through the app's own shared keys (not your own), so it asks for
      * them less often: traffic every 6 minutes rather than 3, faster routes every 8 rather than 2, one route service at a time
      * rather than both, and the incidents round you and the "where are you heading" card less often. Routes still change for
-     * traffic, just checked less often; the plain app with your own keys is unchanged.
+     * traffic, just checked less often; the plain app with your own keys is unchanged. The same goes for the Play edition with
+     * its built-in Mapbox token, which everyone shares.
      */
-    private val frugal: Boolean get() = Plus.offered
+    private val frugal: Boolean get() = Plus.offered || MapboxRest.builtIn
 
-    val mbToken: String get() = if (Plus.offered) (if (Plus.active) KeyServer.mapbox else "") else MapboxRest.clean(prefs.s(PreferenceKeys.MAPBOX_TOKEN, ""))
+    val mbToken: String get() = if (Plus.offered) (if (Plus.active) KeyServer.mapbox else "") else MapboxRest.token(prefs)
     /** The token the map engine itself starts with: as [mbToken], except that the free version has one too (from the key server). */
     val mapToken: String get() = if (Plus.offered) KeyServer.mapbox else mbToken
     val hasMapToken: Boolean get() = MapboxRest.looksValid(mapToken) && refusedMb != mapToken
@@ -435,13 +436,16 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 if (mbRetryFor != t) { mbRetryFor = t; mbRetries = 0 }
                 if (mbRetries < 3) {
                     mbRetries++
-                    toast(L.t("Mapbox refused the map for a moment, but your token is fine") + (if (user.isNotBlank()) " (account $user)" else "") + ". Trying again…", 5000)
+                    if (!MapboxRest.builtIn) toast(L.t("Mapbox refused the map for a moment, but your token is fine") + (if (user.isNotBlank()) " (account $user)" else "") + ". Trying again…", 5000)
                     delay(4000L * mbRetries)
                     if (t == mbToken) try { applyStyle(lastDark) } catch (e: Exception) { }
-                } else toast(L.t("Mapbox accepts your token but keeps refusing the map. Sign in at account.mapbox.com and look for a notice about your account."), 10_000)
+                } else if (MapboxRest.builtIn) toast(L.t("The online map isn't available right now. Try again later."), 8000)
+                else toast(L.t("Mapbox accepts your token but keeps refusing the map. Sign in at account.mapbox.com and look for a notice about your account."), 10_000)
                 return@launch
             }
             refusedMb = t
+            // (the app's own token: nothing the person can do about it, so they aren't told to make a new one)
+            if (MapboxRest.builtIn) toast(L.t("The online map isn't available right now. Try again later."), 8000)
             mbRefusedWhy = when (code) {
                 "TokenMalformed" -> "Mapbox says that isn't a whole token: part of it is missing or mistyped. Copy it again with the copy button at account.mapbox.com › Tokens (typing it in by hand rarely works)."
                 "TokenInvalid" -> "Mapbox says that token has a mistake in it. Copy it again with the copy button at account.mapbox.com › Tokens rather than typing it."
@@ -819,7 +823,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 // with a TomTom key, TomTom's satellite pictures stand in, without a word; without one, it's said why satellite is blank
                 // (not with Plus's shared keys: its key only works through the key server, and the shared daily picture allowance would
                 // soon run out)
-                if (!frugal && hasKey && refusedKey != apiKey) map.setSatFallback("https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
+                if (!Plus.offered && hasKey && refusedKey != apiKey) map.setSatFallback("https://api.tomtom.com/map/1/tile/sat/main/{z}/{x}/{y}.jpg?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8"))
                 else scope.launch { toast(L.t("Mapbox's servers are turning down satellite pictures right now (too many requests). It's on Mapbox's side, not your token or the app: satellite should come back by itself, so try again later"), 12_000) }
             }
             val now = android.os.SystemClock.uptimeMillis()
@@ -1254,7 +1258,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // Mapbox turned the token away: say so (the map can't show without a working token)
         if (m.contains("401") || m.contains("403") || m.contains("unauthor") || m.contains("forbidden") || m.contains("access token")) {
             if (m.contains("403") || m.contains("forbidden"))
-                toast(L.t("Mapbox won't let this token show the map (403). At account.mapbox.com › Tokens, edit it: tick all the public scopes and remove any URL restrictions."), 9000)
+                if (MapboxRest.builtIn) toast(L.t("The online map isn't available right now. Try again later."), 8000)
+                else toast(L.t("Mapbox won't let this token show the map (403). At account.mapbox.com › Tokens, edit it: tick all the public scopes and remove any URL restrictions."), 9000)
             // 401: Mapbox is asked what's wrong with the token first (it says so itself if it's mistyped, deleted or out of date)
             else onMbUnauthorised(true)
             return
@@ -6099,7 +6104,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 if (route !== cur) return@launch
                 rs.firstOrNull()?.let { fresh -> refreshTraffic(cur, fresh, at) }
                 // and TomTom's view of the same road, on a Mapbox route (not with Plus's shared keys: it doubled each refresh)
-                if (!frugal) tomtomOverlay(cur, at)
+                if (!Plus.offered) tomtomOverlay(cur, at)
             } catch (e: Exception) { }
             finally { trafficBusy = false }
         }

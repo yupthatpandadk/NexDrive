@@ -103,7 +103,7 @@ class ClusterSurface(private val carContext: CarContext) : SurfaceCallback {
                 override fun cancel() { if (closing) super.cancel() }
             }
             try {
-                val tok = MapboxRest.clean(Prefs(p.context.applicationContext).s(PreferenceKeys.MAPBOX_TOKEN, ""))
+                val tok = MapboxRest.token(Prefs(p.context.applicationContext))
                 if (tok.isNotEmpty() && com.mapbox.common.MapboxOptions.accessToken != tok) com.mapbox.common.MapboxOptions.accessToken = tok
             } catch (e: Throwable) { }
             val dens = p.context.resources.displayMetrics.density
@@ -140,7 +140,7 @@ class ClusterSurface(private val carContext: CarContext) : SurfaceCallback {
             p.show()
             try { m.mapView.onStart() } catch (e: Throwable) { }
             presentation = p; map = m
-            val tok = MapboxRest.clean(prefs.s(PreferenceKeys.MAPBOX_TOKEN, ""))
+            val tok = MapboxRest.token(prefs)
             if (tok.isNotEmpty()) m.setToken(tok)
             start()
         } catch (e: Exception) { android.util.Log.w("CarNav", "couldn't put the map on the driver's display", e) }

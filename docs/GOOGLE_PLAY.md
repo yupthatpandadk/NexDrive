@@ -25,6 +25,7 @@ Record the passwords securely and back up the keystore. Add these GitHub Actions
 - `PLAY_UPLOAD_STORE_PASSWORD`
 - `PLAY_UPLOAD_KEY_ALIAS`
 - `PLAY_UPLOAD_KEY_PASSWORD`
+- `MAPBOX_PUBLIC_TOKEN` — the one public Mapbox token (`pk.`) shared by everyone using the Play edition. Use a separate token with public scopes only, no URL restrictions. It can be read out of the app, so watch usage at account.mapbox.com (usage past the free tier is billed to that account) and replace it with a new build if it is abused
 - `MAPBOX_DOWNLOADS_TOKEN` only if dependency resolution requires it
 
 Choose **Actions → Build NexDrive for Google Play → Run workflow**. Enter a strictly increasing versionCode (larger than every Play upload; for the first upload, e.g. 1), enable **build_signed_bundle**, and download the AAB artifact after successful checks. The workflow never publishes automatically to Google Play, and the GitHub APK signing/update workflow remains separate.

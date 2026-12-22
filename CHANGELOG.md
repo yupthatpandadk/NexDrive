@@ -4,6 +4,7 @@ What's changed in NexDrive, newest first. The first section is shown in the app'
 
 ## 1.1
 
+- Google Play edition: the map, routes, search and traffic work straight away, with no Mapbox key to set up
 - Chargers along your route show as green pins on the map (electric cars, from your chosen networks)
 - Offline search results show which town they're in ("University · Roskilde"), and a place in the town its name says comes first
 - Choose your charging providers (Clever, Tesla, IONITY, E.ON, Circle K and more) and "fast chargers only" in Settings › Fuel & charging
