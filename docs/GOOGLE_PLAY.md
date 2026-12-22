@@ -1,0 +1,72 @@
+# NexDrive — Google Play release preparation
+
+This guide is an engineering checklist, not a Google approval or a completed Data safety declaration.
+
+## 1. Publish the privacy policy
+
+`PRIVACY.md` is the single source for the in-app policy and the public site. Contact: **yupthatpanda@gmail.com**.
+
+In GitHub, open **Settings → Pages**, choose **GitHub Actions** as source, then **Actions → Publish NexDrive privacy policy → Run workflow** on main. The workflow publishes only the policy. Its expected URL is https://yupthatpandadk.github.io/NexDrive/ (verify the actual Pages deployment URL and confirm it is publicly readable without login before entering it in Play Console).
+
+GitHub Pages for private repositories requires an eligible paid plan. If not available, use an explicitly public dedicated privacy repository or another public HTTPS website. Do not expose the private NexDrive repository just to publish a policy.
+
+## 2. Play App Signing and AAB
+
+The separate Play package ID is `com.nexdrive.app.play`, target API 36. Do not change the package ID after the first Play release. Accept the Play App Signing agreement in Play Console yourself, after reading its terms. Use a dedicated upload key; Google manages or imports the app signing key separately. Never commit signing keys or passwords.
+
+For a **new Play app only**, generate a new upload key locally, or use the existing Play upload key if already registered:
+
+```sh
+keytool -genkeypair -v -keystore nexdrive-play-upload.jks -alias nexdrive-play-upload -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Record the passwords securely and back up the keystore. Add these GitHub Actions repository secrets:
+- `PLAY_UPLOAD_KEYSTORE_BASE64` — base64-encoded keystore file
+- `PLAY_UPLOAD_STORE_PASSWORD`
+- `PLAY_UPLOAD_KEY_ALIAS`
+- `PLAY_UPLOAD_KEY_PASSWORD`
+- `MAPBOX_DOWNLOADS_TOKEN` only if dependency resolution requires it
+
+Choose **Actions → Build NexDrive for Google Play → Run workflow**. Enter a strictly increasing versionCode (larger than every Play upload; for the first upload, e.g. 1), enable **build_signed_bundle**, and download the AAB artifact after successful checks. The workflow never publishes automatically to Google Play, and the GitHub APK signing/update workflow remains separate.
+
+CI runs Play compile, unit tests and lint; for production it requires the dedicated upload key, checks the AAB signature, merged manifest, version, dangerous unnecessary permissions and 64-bit ELF load segment alignment. Also verify bundle ZIP alignment with the official bundletool (`bundletool dump config --bundle=...` should show PAGE_ALIGNMENT_16K) and test Android 15/16 devices configured for 16 KB pages. Native dependencies such as Valhalla must pass both packaging and runtime checks.
+
+## 3. App content and Data safety — verify before declaring
+
+Use the actual uploaded release and its merged manifest, runtime traffic and SDK documentation. Do not mark “no data collected” just because NexDrive does not have a developer database.
+
+| Area | Actual design / verification |
+|---|---|
+| Location | Precise location; transmitted as needed for online maps, routing, search, traffic and weather. SDK location/usage telemetry may be enabled by default; review Mapbox disclosures and opt-out. |
+| Search & map data | User search terms, route coordinates, destination and vehicle parameters may go to providers. Consider Data safety categories including location, search history, app interactions and device identifiers; verify provider processing, sharing exemptions and deletion. |
+| Microphone | Optional voice recognition; verify speech provider's audio processing. |
+| Notification access | Optional media metadata only; no notification content uploaded. |
+| Diagnostics | Local diagnostics, optional email feedback. Exports/share links and backups are user-directed. Verify all SDKs' telemetry, not just first-party code. |
+| Foreground service | Manifest declares `location`; navigation and an active Android Auto map need location while screen is off. Complete FGS declaration and provide a video demonstrating initiation, notification and stopping/canceling navigation/disconnection. No `ACCESS_BACKGROUND_LOCATION` is requested by app manifests; confirm merged manifest. |
+| Advertising / payments | No advertising in current app; Play subscription code is disabled while KEY_SERVER is blank. Verify current behavior and Play Billing/SDK declarations. |
+| Accounts / age rating | No NexDrive account; account deletion requirements differ if accounts are added. Choose actual target audience and complete content rating honestly. |
+
+The developer must verify the live privacy URL, applicable data handling and all console answers. Give reviewers clear setup instructions and a functioning test path, including a usable restricted test map token if their testing flow requires one. Do not expose a secret token or embed credentials in a public repo.
+
+## 4. Android Auto quality and functional checks
+
+The Play flavor uses trusted Android Auto hosts and official navigation templates for turn steps/lane guidance, ETA, search, controls and settings, rather than the GitHub edition's custom overlay. This intentionally changes the car screen, not the phone's navigation UI. Verify on Android Auto Desktop Head Unit and real hardware:
+- First launch, explanation before location permission, decline/retry, and the safe-phone prompt when permission is missing.
+- Search, pick route, route preview, start, reroute, stop, add stop, return from settings, lane image, turn/ETA update and notification.
+- Parked/during-driving template restrictions, touch and rotary operation, night mode, narrow and wide display, cluster and phone screen safety.
+- No external package installation, donation link, sideload instructions or unapproved purchase functionality in the Play edition.
+- Offline maps, loss of GPS/network, permission changes, cancellation/disconnect, and data removal. Check local speed-camera and ALPR feature restrictions for **every** distribution country; the existing camera-ban list is not a comprehensive legal assessment.
+
+## 5. License and publishing
+
+NexDrive is derived from GPL-3.0 software. Provide corresponding source for the exact distributed binary according to the license, preserve upstream copyright/LICENSE/NOTICE, and verify third-party content/provider terms, including map attribution and any map pack redistribution. The current repository is private; the privacy site does not satisfy source-code obligations by itself. Arrange compliant source availability before distributing the app.
+
+Run through Play Console internal testing, any applicable closed-testing requirement, Android Auto review and pre-launch reports. Do not declare approval until Google has reviewed the release.
+
+Official references:
+- https://support.google.com/googleplay/android-developer/answer/9859455
+- https://support.google.com/googleplay/android-developer/answer/9842756
+- https://support.google.com/googleplay/android-developer/answer/10787469
+- https://support.google.com/googleplay/android-developer/answer/10144311
+- https://developer.android.com/docs/quality-guidelines/car-app-quality
+- https://developer.android.com/guide/practices/page-sizes

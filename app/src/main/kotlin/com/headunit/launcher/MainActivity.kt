@@ -155,7 +155,11 @@ class MainActivity : ComponentActivity() {
         val wanted = arrayListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
         val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) perm.launch(missing.toTypedArray())
+        if (missing.isNotEmpty()) {
+            if (BuildConfig.STORE == "play" && missing.any { it == Manifest.permission.ACCESS_FINE_LOCATION || it == Manifest.permission.ACCESS_COARSE_LOCATION }) {
+                PlayPrivacy.explainLocation(this) { perm.launch(missing.toTypedArray()) }
+            } else perm.launch(missing.toTypedArray())
+        }
     }
 
     /**
@@ -365,17 +369,20 @@ private fun StartupCrashPage(report: String, onRetry: () -> Unit) {
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
     ) {
         androidx.compose.material3.Text(L.branded("NexDrive keeps closing while it starts"), color = fg, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        androidx.compose.material3.Text("Sorry about that. Sending the report below lets it be fixed for this head unit. Nothing personal is in it.", color = fg.copy(alpha = 0.75f), fontSize = 15.sp)
+        androidx.compose.material3.Text("Sorry about that. Sending the report below lets it be fixed for this head unit. The report may contain device details and diagnostic information. Review it before sharing.", color = fg.copy(alpha = 0.75f), fontSize = 15.sp)
         androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
             androidx.compose.material3.Button({
-                val url = "https://github.com/${BuildConfig.UPDATE_REPO}/issues/new?title=" + android.net.Uri.encode("Crash on start: ${Build.MANUFACTURER} ${Build.MODEL}") + "&body=" + android.net.Uri.encode(report.take(5000))
-                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (e: Exception) { android.widget.Toast.makeText(ctx, "No browser on this unit: use Copy instead", android.widget.Toast.LENGTH_LONG).show() }
-            }) { androidx.compose.material3.Text("Send on GitHub") }
+                if (BuildConfig.STORE == "play") PlayPrivacy.openSupport(ctx)
+                else {
+                    val url = "https://github.com/${BuildConfig.UPDATE_REPO}/issues/new"
+                    try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    catch (e: Exception) { android.widget.Toast.makeText(ctx, "No browser on this unit: use Copy instead", android.widget.Toast.LENGTH_LONG).show() }
+                }
+            }) { androidx.compose.material3.Text(if (BuildConfig.STORE == "play") "Open support email" else "Open GitHub") }
             androidx.compose.material3.Button({
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                 cm?.setPrimaryClip(android.content.ClipData.newPlainText("NexDrive crash", report))
-                android.widget.Toast.makeText(ctx, "Copied: paste it into a message or a Reddit comment", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(ctx, if (BuildConfig.STORE == "play") "Copied: review and paste in your support email" else "Copied: paste it into a message or a Reddit comment", android.widget.Toast.LENGTH_LONG).show()
             }) { androidx.compose.material3.Text("Copy") }
             androidx.compose.material3.OutlinedButton(onRetry) { androidx.compose.material3.Text("Try again", color = fg) }
         }

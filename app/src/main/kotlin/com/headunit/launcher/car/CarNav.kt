@@ -54,6 +54,8 @@ import androidx.car.app.navigation.NavigationManagerCallback
 import androidx.car.app.navigation.model.Destination
 import androidx.car.app.navigation.model.Maneuver
 import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
+import com.headunit.launcher.BuildConfig
 import androidx.car.app.navigation.model.Step
 import androidx.car.app.navigation.model.TravelEstimate
 import androidx.car.app.navigation.model.Trip
@@ -87,8 +89,9 @@ import java.util.TimeZone
  * (Sideloaded copies only appear in Android Auto with its developer setting "Unknown sources" turned on.)
  */
 class CarNavService : CarAppService() {
-    // any Android Auto host may connect: the app isn't distributed through Play, where Google would vouch for the host
-    override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+    // Release builds accept only trusted hosts; untrusted hosts are for local debug testing only.
+    override fun createHostValidator(): HostValidator = if (BuildConfig.DEBUG) HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        else HostValidator.Builder(this).addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample).build()
     override fun onCreateSession(): Session = CarNavSession()
     // (Android Auto 6 and newer say which screen the session is for: the driver's display gets just the map)
     override fun onCreateSession(sessionInfo: androidx.car.app.SessionInfo): Session =
@@ -245,6 +248,13 @@ class CarNavSession : Session() {
     private lateinit var voice: CarVoice
 
     override fun onCreateScreen(intent: Intent): Screen {
+        if (BuildConfig.STORE == "play" && androidx.core.content.ContextCompat.checkSelfPermission(carContext, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return object : Screen(carContext) {
+                override fun onGetTemplate(): Template = androidx.car.app.model.MessageTemplate.Builder(
+                    "Location access is needed for navigation. Open NexDrive on your phone and allow location only when it is safe to do so."
+                ).setTitle(L.t("Location")).build()
+            }
+        }
         holder = CarHolder(carContext)
         val screen = MapScreen(carContext, holder)
         mapScreen = screen
@@ -267,7 +277,7 @@ class CarNavSession : Session() {
         // the settings card over the map on cars that pass taps on to the app; Android Auto's own list on the others (a rotary
         // knob can only reach Android Auto's screens)
         screen.openSettings = {
-            if (Prefs(carContext.applicationContext).b(PreferenceKeys.CAR_TAPS_SEEN, false)) {
+            if (BuildConfig.STORE != "play" && Prefs(carContext.applicationContext).b(PreferenceKeys.CAR_TAPS_SEEN, false)) {
                 com.headunit.launcher.ui.CarSearch.open = false; com.headunit.launcher.ui.CarSettingsCard.open = true; screen.invalidate()
             } else screen.screenManager.push(CarSettingsScreen(carContext, holder) { applyTheme() })
         }
@@ -518,8 +528,11 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
             root.setViewTreeLifecycleOwner(owner)
             root.setViewTreeSavedStateRegistryOwner(owner)
             root.setViewTreeViewModelStoreOwner(owner)
-            overlay = androidx.compose.ui.platform.ComposeView(p.context)
-            root.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            // Play renders turn guidance, trip estimates, search and controls using the host templates, not custom surface UI.
+            if (BuildConfig.STORE != "play") {
+                overlay = androidx.compose.ui.platform.ComposeView(p.context)
+                root.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
             p.setContentView(root)
             p.show()
             try { m.mapView.onStart() } catch (e: Throwable) { }
@@ -592,7 +605,7 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
     override fun onScroll(distanceX: Float, distanceY: Float) {
         com.headunit.launcher.ui.CarButtons.poke()
         // the app's search card is open: a drag scrolls its list, and the map under it stays put
-        if (com.headunit.launcher.ui.CarSearch.scrollBy(distanceY) || com.headunit.launcher.ui.CarSettingsCard.scrollBy(distanceY) || com.headunit.launcher.ui.CarStops.scrollBy(distanceY)) return
+        if (BuildConfig.STORE != "play" && (com.headunit.launcher.ui.CarSearch.scrollBy(distanceY) || com.headunit.launcher.ui.CarSettingsCard.scrollBy(distanceY) || com.headunit.launcher.ui.CarStops.scrollBy(distanceY))) return
         val m = map ?: return
         m.onUserGesture?.invoke()
         try { m.panBy(distanceX, distanceY) } catch (e: Exception) { }
@@ -603,6 +616,7 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
     // a tap on the car screen (newer cars): the app's own cards and buttons react, as in the app
     override fun onClick(x: Float, y: Float) {
         com.headunit.launcher.ui.CarButtons.poke()
+        if (BuildConfig.STORE == "play") { map?.tapAt(android.graphics.PointF(x, y)); return }
         // this car passes taps on: remembered, so the app's own buttons can stand in for Android Auto's
         if (!tapNoted) { tapNoted = true; try { Prefs(carContext.applicationContext).let { if (!it.b(PreferenceKeys.CAR_TAPS_SEEN, false)) it.put(PreferenceKeys.CAR_TAPS_SEEN, true) } } catch (e: Exception) { } }
         try {
@@ -732,6 +746,7 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
         val tsig = "${t?.maneuver}|${t?.street}|${t?.landmark}|${t?.exit}|${t?.dist?.let { Math.round(it / 10) }}|${eta?.secs?.let { Math.round(it / 30) }}|${eta?.dist?.let { Math.round(it / 100) }}|${System.identityHashCode(t?.lanes)}"
         if (guiding && t != null && eta != null && tsig != lastTrip) {
             lastTrip = tsig
+            if (BuildConfig.STORE == "play") invalidate()
             try { nav?.updateTrip(trip(e, t, eta)) } catch (x: Exception) { }
             try { NavService.update(carContext.applicationContext, t, eta, e.imperial, !e.mirrored, e.roundaboutClockwise, e.prefs.b(PreferenceKeys.TURN_NOTIF, true)) } catch (x: Exception) { }
         }
@@ -756,6 +771,7 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
         .setOnClickListener { screenManager.push(ReportScreen(carContext, holder)) }.build()
 
     override fun onGetTemplate(): Template {
+        if (BuildConfig.STORE == "play") return playTemplate()
         // (Android Auto brings its buttons back up when they're laid out again)
         com.headunit.launcher.ui.CarButtons.poke()
         val e = holder.engine
@@ -844,6 +860,68 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
         // Android Auto's own loading card took the top-left corner and pushed the app's cards aside. The turns still go to Android
         // Auto through updateTrip, for the car's dashboard display and notifications.
         return b.build()
+    }
+
+    /** Google Play car UI: official navigation template, no custom interactive overlay. */
+    private fun playTemplate(): Template {
+        val e = holder.engine
+        val guiding = e != null && e.route != null && !e.previewing
+        val preview = e != null && e.route != null && e.previewing
+        val strip = ActionStrip.Builder()
+        val settings = Action.Builder().setIcon(icon(R.drawable.ic_car_settings)).setOnClickListener {
+            screenManager.push(CarSettingsScreen(carContext, holder) {})
+        }.build()
+        if (preview) {
+            strip.addAction(Action.Builder().setTitle(L.t("Start")).setOnClickListener { e?.beginNavigation(); invalidate() }.build())
+            if ((e?.routes?.size ?: 0) > 1) strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_altroute)).setOnClickListener {
+                e?.let { it.selectRoute((it.active + 1) % it.routes.size.coerceAtMost(3)) }
+                invalidate()
+            }.build())
+            strip.addAction(Action.Builder().setTitle(L.t("Cancel")).setOnClickListener { e?.endRoute(); invalidate() }.build())
+        } else if (guiding) {
+            strip.addAction(Action.Builder().setTitle(L.t("Stop")).setOnClickListener { e?.endRoute(); invalidate() }.build())
+            val faster = e?.faster
+            if (faster != null) {
+                strip.addAction(Action.Builder().setTitle(L.t("Switch −{0} min", faster.savedMin)).setOnClickListener { e?.acceptFaster(); invalidate() }.build())
+                strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_close)).setOnClickListener { e?.dismissFaster(); invalidate() }.build())
+            } else {
+                strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_report)).setOnClickListener { screenManager.push(ReportScreen(carContext, holder)) }.build())
+                val soundIcon = when (e?.soundMode ?: 0) { 0 -> R.drawable.ic_car_sound_on; 1 -> R.drawable.ic_car_sound_alerts; else -> R.drawable.ic_car_sound_off }
+                strip.addAction(Action.Builder().setIcon(icon(soundIcon)).setOnClickListener { e?.cycleSound(); invalidate() }.build())
+            }
+            strip.addAction(settings)
+        } else {
+            strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_search)).setOnClickListener { screenManager.push(SearchScreen(carContext, holder)) }.build())
+            strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_star)).setOnClickListener { screenManager.push(PlacesScreen(carContext, holder)) }.build())
+            strip.addAction(settings)
+        }
+        val builder = NavigationTemplate.Builder().setActionStrip(strip.build())
+        if (carContext.carAppApiLevel >= 2) {
+            builder.setMapActionStrip(ActionStrip.Builder().addAction(Action.PAN)
+                .addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_plus)).setOnClickListener { e?.zoom(0.7) }.build())
+                .addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_minus)).setOnClickListener { e?.zoom(-0.7) }.build())
+                .addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_recenter)).setOnClickListener { e?.recenter(byUser = true) }.build())
+                .build())
+        }
+        if (e != null && (guiding || preview)) {
+            val t = e.turn
+            val eta = e.eta
+            if (eta != null) builder.setDestinationTravelEstimate(estimate(eta.dist, eta.secs, e.imperial))
+            if (guiding) {
+                val routing = RoutingInfo.Builder()
+                if (t != null) {
+                    routing.setCurrentStep(step(e, t, carContext), distance(t.dist, e.imperial))
+                    t.thenManeuver?.let { next ->
+                        val then = TurnInfo(t.thenGap, t.thenStreet, next, null, "", tag = t.thenText, exit = t.thenExit)
+                        routing.setNextStep(step(e, then, carContext))
+                    }
+                } else routing.setLoading(true)
+                builder.setNavigationInfo(routing.build())
+            }
+        } else if (e?.busy == true) {
+            builder.setNavigationInfo(RoutingInfo.Builder().setLoading(true).build())
+        }
+        return builder.build()
     }
 
     private fun trip(e: NavEngine, t: TurnInfo, eta: com.headunit.launcher.EtaInfo): Trip {

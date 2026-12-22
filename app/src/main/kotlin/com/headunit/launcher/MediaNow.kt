@@ -66,6 +66,11 @@ object MediaNow {
 
     /** The Android page where notification access is given (some head units hide it: then the app's own info page). */
     fun openAccessSettings(c: Context) {
+        if (!songInfoPossible) return
+        PlayPrivacy.explainMedia(c) { launchAccessSettings(c) }
+    }
+
+    private fun launchAccessSettings(c: Context) {
         val tries = listOf(
             android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
             android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + c.packageName)),

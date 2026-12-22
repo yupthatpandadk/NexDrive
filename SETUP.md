@@ -46,7 +46,7 @@ then run the build with **publish** ticked. Useful places:
 
 ## Good to know
 - **Change the app ID before your first publish, never after.** Android sees a new ID as a different app.
-- The `play` edition (Google Play) is kept in the code but isn't built unless you ask for it (`-PwithPlay`).
+- To build the separate Google Play AAB (`com.nexdrive.app.play`), follow [Google Play release preparation](docs/GOOGLE_PLAY.md). Do not upload the GitHub APK to Play.
 - Offline map packs still download from the original NexDrive project's public releases. To host your own, use the
   **build-country-packs** workflow and change the addresses in `PackRegions.kt` and `OfflineRouter.kt`.
 - Licence: keep `LICENSE` and the credit in the README. You may charge for the app, but the source must stay available under GPL-3.0.

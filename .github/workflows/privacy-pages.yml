@@ -1,0 +1,30 @@
+name: Publish NexDrive privacy policy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: nexdrive-privacy-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/configure-pages@v5
+      - name: Generate the public privacy page only
+        run: python3 scripts/render_privacy_page.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _privacy_site
+      - uses: actions/deploy-pages@v4
+        id: deployment

@@ -1,0 +1,122 @@
+name: Build NexDrive for Google Play
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle.properties'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/build-play.yml'
+      - 'scripts/check_play_bundle.py'
+      - 'PRIVACY.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle.properties'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/build-play.yml'
+      - 'scripts/check_play_bundle.py'
+      - 'PRIVACY.md'
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "New Google Play versionCode (greater than every previously uploaded version)"
+        type: string
+        required: true
+      build_signed_bundle:
+        description: "Build production AAB with the dedicated Play upload key (otherwise compile/test only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexdrive-play
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.4
+      - name: Validate inputs and prepare release notes
+        env:
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+        run: |
+          set -euo pipefail
+          [[ "$PLAY_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( PLAY_VERSION_CODE <= 2100000000 )) || { echo "::error::Invalid Google Play versionCode"; exit 1; }
+          mkdir -p app/src/main/assets
+          awk '/^##[[:space:]]+/ { if (f) exit; f=1; next } f { print }' CHANGELOG.md > app/src/main/assets/whatsnew.md
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Compile and run Play unit tests
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+        run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:lintPlayDebug
+      - name: Restore dedicated Play upload key
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${PLAY_UPLOAD_KEYSTORE_BASE64:?Missing Play upload keystore}" "${PLAY_UPLOAD_STORE_PASSWORD:?Missing store password}" "${PLAY_UPLOAD_KEY_ALIAS:?Missing key alias}" "${PLAY_UPLOAD_KEY_PASSWORD:?Missing key password}"
+          umask 077
+          printf '%s' "$PLAY_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nexdrive-play-upload.jks"
+          keytool -list -keystore "$RUNNER_TEMP/nexdrive-play-upload.jks" -storepass:env PLAY_UPLOAD_STORE_PASSWORD -alias "$PLAY_UPLOAD_KEY_ALIAS" > /dev/null
+          echo "PLAY_UPLOAD_KEYSTORE=$RUNNER_TEMP/nexdrive-play-upload.jks" >> "$GITHUB_ENV"
+      - name: Build signed Play AAB
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+        run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
+      - name: Check signature, manifest and native library alignment
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        env:
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+        run: |
+          set -euo pipefail
+          AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
+          test -f "$AAB"
+          export LC_ALL=C
+          jarsigner -verify "$AAB" | tee "$RUNNER_TEMP/aab-signature.txt"
+          grep -q 'jar verified\.' "$RUNNER_TEMP/aab-signature.txt"
+          expected=$(keytool -list -v -keystore "$PLAY_UPLOAD_KEYSTORE" -storepass:env PLAY_UPLOAD_STORE_PASSWORD -alias "$PLAY_UPLOAD_KEY_ALIAS" | awk '/SHA256:/{print $2; exit}')
+          actual=$(keytool -printcert -jarfile "$AAB" | awk '/SHA256:/{print $2; exit}')
+          test -n "$expected" && test "$actual" = "$expected"
+          if keytool -printcert -jarfile "$AAB" | grep -q 'CN=Android Debug'; then echo "::error::Debug key cannot sign Play releases"; exit 1; fi
+          MANIFEST=$(find app/build/intermediates/merged_manifests/playRelease -name AndroidManifest.xml -print -quit)
+          test -f "$MANIFEST"
+          python3 scripts/check_play_bundle.py "$AAB" "$MANIFEST" "$PLAY_VERSION_CODE"
+          mkdir -p play-dist
+          cp "$AAB" "play-dist/NexDrive-play-$PLAY_VERSION_CODE.aab"
+          sha256sum play-dist/*.aab > play-dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        with:
+          name: NexDrive-Play-${{ inputs.version_code || '1' }}
+          path: play-dist/
+          if-no-files-found: error
+      - name: Delete temporary key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nexdrive-play-upload.jks"

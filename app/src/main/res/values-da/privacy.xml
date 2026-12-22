@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">Privatlivspolitik</string>
+    <string name="privacy_read">Læs</string>
+    <string name="privacy_decline">Ikke nu</string>
+    <string name="privacy_continue">Fortsæt</string>
+    <string name="privacy_location_title">Placering til navigation</string>
+    <string name="privacy_location_message">NexDrive bruger din præcise placering til at vise din position, finde steder og guide dig. Under aktiv navigation eller når kortet er åbent i Android Auto, kan placering også bruges, når telefonens skærm er slukket, med en navigationsnotifikation. Online kort, søgning, trafik og vejr sender de nødvendige positioner eller søgninger til kort- og datatjenester som Mapbox, TomTom og OpenStreetMap-tjenester. Mapbox SDK kan desuden sende afidentificerede positions- og brugsdata; du kan fravælge det via kortets informationsmenu. Dine gemte steder og ture bliver på enheden, medmindre du vælger at eksportere eller dele dem. Du kan afvise eller ændre tilladelser i Android-indstillingerne.</string>
+    <string name="privacy_mic_title">Mikrofon til stemmesøgning</string>
+    <string name="privacy_mic_message">Når du trykker på stemmesøgning, bruger NexDrive mikrofonen og Androids talegenkendelse til at omsætte tale til en søgning. Talegenkendelsen kan behandle lyd online. NexDrive modtager teksten og gemmer ikke lyd. Funktionen er valgfri.</string>
+    <string name="privacy_media_title">Valgfri medieinformation</string>
+    <string name="privacy_media_message">Notifikationsadgang giver NexDrive adgang til aktive mediesessioner, herunder sang, kunstner, cover og afspillende app, så medielinjen kan vise dem. Oplysningerne forbliver på enheden og sendes ikke til en server af NexDrive. Android giver bred notifikationsadgang, men NexDrive læser ikke andre notifikationers indhold. Du kan undlade funktionen eller fjerne adgangen i Android-indstillingerne.</string>
+    <string name="privacy_feedback">En fejlrapport kan indeholde enhedsmodel, land, indstillinger, kortfejl og nedbrudslog. Kopiér den kun, hvis du ønsker at dele den. Gennemgå og fjern private oplysninger, før du indsætter den i en e-mail. Rapporten sendes ikke, når support åbnes.</string>
+    <string name="privacy_email">Åbn supportmail</string>
+    <string name="privacy_language">Supportmail åbnes uden at sende din anmodning automatisk. Beskriv det sprog, du ønsker, i beskeden.</string>
+    <string name="privacy_unavailable">Privatlivspolitikken kunne ikke indlæses. Kontakt yupthatpanda@gmail.com.</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">Privacy policy</string>
+    <string name="privacy_read">Read</string>
+    <string name="privacy_decline">Not now</string>
+    <string name="privacy_continue">Continue</string>
+    <string name="privacy_location_title">Location for navigation</string>
+    <string name="privacy_location_message">NexDrive uses precise location to show your position, find places and guide you. During active navigation or while the map is open in Android Auto, it can also use location when the phone screen is off, with a navigation notification. Online maps, search, traffic and weather send the positions or searches needed to map and data providers such as Mapbox, TomTom and OpenStreetMap services. The Mapbox SDK may also send de-identified location and usage telemetry; you can opt out from the map attribution menu. Your saved places and trips stay on your device unless you choose to export or share them. You can decline or change permissions in Android settings.</string>
+    <string name="privacy_mic_title">Microphone for voice search</string>
+    <string name="privacy_mic_message">When you tap voice search, NexDrive uses the microphone and Android speech recognition to convert your speech into a search. The recognition service may process audio online. NexDrive receives the text and does not store audio. Voice search is optional.</string>
+    <string name="privacy_media_title">Optional media information</string>
+    <string name="privacy_media_message">Notification access lets NexDrive read active media sessions, including the song, artist, artwork and playing app, to show them in the media bar. This stays on your device and is not sent by NexDrive to any server. Android grants the listener broad notification access, but NexDrive does not read other notification contents. You can continue without this feature or revoke access in Android settings.</string>
+    <string name="privacy_feedback">A diagnostic report may contain your device model, country, settings, map errors and crash logs. Copy it only if you want to share it, review it and remove private information before pasting it into an email. Opening support does not send the report.</string>
+    <string name="privacy_email">Open support email</string>
+    <string name="privacy_language">Support email opens without automatically sending your request. Explain the language you would like in your message.</string>
+    <string name="privacy_unavailable">Privacy policy could not be loaded. Contact yupthatpanda@gmail.com.</string>
+</resources>
