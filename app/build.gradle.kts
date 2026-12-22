@@ -8,6 +8,15 @@ val tomtomApiKey: String = ((findProperty("tomtomApiKey") as String?) ?: "")
     .takeUnless { it.isBlank() || it == "YOUR_TOMTOM_API_KEY" } ?: ""
 val escapedTomtomApiKey = tomtomApiKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
+// The Play edition's own Mapbox token, shared by everyone who uses it. It comes from the MAPBOX_PUBLIC_TOKEN secret (or
+// -PmapboxPublicToken=pk... on your own computer), never from the repo. Anyone can read a token out of an app, so only a public
+// one (pk.) is accepted here: a secret one (sk.) stops the build.
+val mapboxPublicToken: String = ((findProperty("mapboxPublicToken") as String?)?.takeIf { it.isNotBlank() }
+    ?: System.getenv("MAPBOX_PUBLIC_TOKEN")).orEmpty().trim()
+require(mapboxPublicToken.isEmpty() || Regex("pk\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+").matches(mapboxPublicToken)) {
+    "MAPBOX_PUBLIC_TOKEN must be a whole public Mapbox token (it starts pk.), never a secret one (sk.)"
+}
+
 // ---- Your app's identity: change these in gradle.properties ----
 val appName: String = (findProperty("appName") as String?)?.takeIf { it.isNotBlank() } ?: "NexDrive"
 val appSlogan: String = (findProperty("appSlogan") as String?).orEmpty().trim()
@@ -110,6 +119,8 @@ android {
             buildConfigField("String", "UPDATE_REPO", kq(updateRepo))
             // the APK file the updater looks for in that release
             buildConfigField("String", "UPDATE_APK", "\"NexDrive-public.apk\"")
+            // (no built-in Mapbox token here either: people use their own)
+            buildConfigField("String", "MAPBOX_TOKEN", "\"\"")
             // the GitHub edition updates itself from GitHub
             buildConfigField("Boolean", "SELF_UPDATE", "true")
             buildConfigField("String", "STORE", "\"github\"")
@@ -133,6 +144,8 @@ android {
             // (kept for the feedback and issue links, which still go to GitHub)
             buildConfigField("String", "UPDATE_REPO", kq(updateRepo))
             buildConfigField("String", "UPDATE_APK", "\"\"")
+            // one Mapbox token for everyone, so nobody has to make their own (blank: people add their own, as before)
+            buildConfigField("String", "MAPBOX_TOKEN", kq(mapboxPublicToken))
             buildConfigField("Boolean", "SELF_UPDATE", "false")
             buildConfigField("String", "STORE", "\"play\"")
             // The NexDrive Maps Plus key server (see server/README.md). Until its address is filled in, the Play edition works as it

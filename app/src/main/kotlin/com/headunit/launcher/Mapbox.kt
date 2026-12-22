@@ -24,6 +24,13 @@ object MapboxRest {
      *  phones and websites slip in when copying (one of those makes Mapbox answer 401 for a token that looks exactly right). */
     fun clean(t: String) = t.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '_' || it == '-' }
 
+    /** This build has its own Mapbox token (the Play edition), so nobody is asked for one. */
+    val builtIn: Boolean get() = BuildConfig.MAPBOX_TOKEN.isNotBlank()
+
+    /** The token to use: the one built into the app when there is one, otherwise the person's own from Settings. */
+    fun token(prefs: Prefs): String = pick(BuildConfig.MAPBOX_TOKEN, prefs.s(PreferenceKeys.MAPBOX_TOKEN, ""))
+    internal fun pick(builtIn: String, own: String): String = clean(builtIn.ifBlank { own })
+
     fun looksValid(t: String) = t.length > 30 && (t.startsWith("pk.") || t.startsWith("sk.") || t.startsWith("tk."))
 
     /**

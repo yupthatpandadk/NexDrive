@@ -87,8 +87,8 @@ class MainActivity : ComponentActivity() {
         val safeLevel = try { safeStart(boot, prefs) } catch (e: Throwable) { 0 }
         // the whole head unit restarting while the app was open (which nothing above can see): after two, safer drawing
         val sessionStep = try { SessionWatch.onStartup(applicationContext, prefs) } catch (e: Throwable) { 0 }
-        // the Mapbox token from Settings, before the map is made
-        val tok = MapboxRest.clean(prefs.s(PreferenceKeys.MAPBOX_TOKEN, ""))
+        // the Mapbox token (built in, or from Settings), before the map is made
+        val tok = MapboxRest.token(prefs)
         try { prefs.migrateToMapbox() } catch (e: Throwable) { }
         // the media controls are off on a new install, but stay as they were for anyone who already had the app (it used to
         // be on unless switched off): set once, the first time this version starts
