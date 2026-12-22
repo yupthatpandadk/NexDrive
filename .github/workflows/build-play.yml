@@ -1,6 +1,26 @@
 name: Build NexDrive for Google Play
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle.properties'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/build-play.yml'
+      - 'scripts/check_play_bundle.py'
+      - 'PRIVACY.md'
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle.properties'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/build-play.yml'
+      - 'scripts/check_play_bundle.py'
+      - 'PRIVACY.md'
   workflow_dispatch:
     inputs:
       version_code:
@@ -33,7 +53,7 @@ jobs:
           gradle-version: 8.14.4
       - name: Validate inputs and prepare release notes
         env:
-          PLAY_VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: |
           set -euo pipefail
           [[ "$PLAY_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( PLAY_VERSION_CODE <= 2100000000 )) || { echo "::error::Invalid Google Play versionCode"; exit 1; }
@@ -43,10 +63,10 @@ jobs:
       - name: Compile and run Play unit tests
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:lintPlayDebug
       - name: Restore dedicated Play upload key
-        if: ${{ inputs.build_signed_bundle }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         env:
           PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
@@ -60,20 +80,20 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/nexdrive-play-upload.jks" -storepass:env PLAY_UPLOAD_STORE_PASSWORD -alias "$PLAY_UPLOAD_KEY_ALIAS" > /dev/null
           echo "PLAY_UPLOAD_KEYSTORE=$RUNNER_TEMP/nexdrive-play-upload.jks" >> "$GITHUB_ENV"
       - name: Build signed Play AAB
-        if: ${{ inputs.build_signed_bundle }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
           PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
       - name: Check signature, manifest and native library alignment
-        if: ${{ inputs.build_signed_bundle }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         env:
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: |
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
@@ -92,9 +112,9 @@ jobs:
           cp "$AAB" "play-dist/NexDrive-play-$PLAY_VERSION_CODE.aab"
           sha256sum play-dist/*.aab > play-dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.build_signed_bundle }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         with:
-          name: NexDrive-Play-${{ inputs.version_code }}
+          name: NexDrive-Play-${{ inputs.version_code || '1' }}
           path: play-dist/
           if-no-files-found: error
       - name: Delete temporary key
