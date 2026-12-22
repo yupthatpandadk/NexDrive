@@ -116,13 +116,13 @@ android {
             // (the GitHub edition has no subscription: people use their own keys)
             buildConfigField("String", "KEY_SERVER", "\"\"")
         }
-        // The Google Play edition: the same app as its own package (com.nexdrive.app.play), so it installs beside the GitHub one.
+        // The Google Play edition: the same app as its own package (dk.ytp.nexdrive), so it installs beside the GitHub one.
         // Play only allows apps to update through Play, so it has no updater (and no permission to install apps), no PayPal
         // donations (Play's payment rules), and no "how to get it into Android Auto" help (Android Auto lists Play apps by itself).
         // Only built when asked for (-PwithPlay, the build's publish run), so ordinary builds take no longer.
         create("play") {
             dimension = "key"
-            applicationIdSuffix = ".play"
+            applicationId = "dk.ytp.nexdrive"
             playVersionCode?.let { versionCode = it; versionName = "1.0.$it" }
             // No external donation link is embedded in the Play build.
             buildConfigField("String", "DONATE_URL", kq(""))

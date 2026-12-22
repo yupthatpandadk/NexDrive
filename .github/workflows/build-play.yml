@@ -57,7 +57,7 @@ jobs:
           gradle-version: 8.14.4
       - name: Validate inputs and prepare release notes
         env:
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '2' }}
           BUILD_SIGNED: ${{ inputs.build_signed_bundle || false }}
           BUILD_UNSIGNED: ${{ inputs.build_unsigned_bundle || false }}
         run: |
@@ -70,18 +70,18 @@ jobs:
       - name: Compile and run Play unit tests
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:lintPlayDebug
       - name: Build unsigned Play AAB for offline signing
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: gradle -PwithPlay -PplayUnsignedForLocalSigning=true "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
       - name: Check unsigned bundle manifest and native library alignment
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
         env:
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: |
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
@@ -96,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
         with:
-          name: NexDrive-Play-UNSIGNED-${{ inputs.version_code || '1' }}
+          name: NexDrive-Play-UNSIGNED-${{ inputs.version_code || '2' }}
           path: unsigned-play-dist/
           if-no-files-found: error
           retention-days: 7
@@ -121,14 +121,14 @@ jobs:
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
           PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
       - name: Check signature, manifest and native library alignment
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         env:
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: |
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
@@ -149,7 +149,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         with:
-          name: NexDrive-Play-${{ inputs.version_code || '1' }}
+          name: NexDrive-Play-${{ inputs.version_code || '2' }}
           path: play-dist/
           if-no-files-found: error
       - name: Delete temporary key

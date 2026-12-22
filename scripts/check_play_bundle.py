@@ -11,7 +11,7 @@ from pathlib import Path
 aab, manifest, version = sys.argv[1:]
 ns = "{http://schemas.android.com/apk/res/android}"
 root = ET.parse(manifest).getroot()
-assert root.get("package") == "com.nexdrive.app.play", "Unexpected package ID"
+assert root.get("package") == "dk.ytp.nexdrive", "Unexpected package ID"
 assert root.get(ns + "versionCode") == version, "Incorrect versionCode"
 assert int(root.find("uses-sdk").get(ns + "targetSdkVersion")) >= 36, "Old target SDK"
 permissions = {p.get(ns + "name") for p in root if p.tag.startswith("uses-permission")}

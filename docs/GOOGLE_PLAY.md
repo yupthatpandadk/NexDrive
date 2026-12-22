@@ -12,7 +12,7 @@ GitHub Pages for private repositories requires an eligible paid plan. If not ava
 
 ## 2. Play App Signing and AAB
 
-The separate Play package ID is `com.nexdrive.app.play`, target API 36. Do not change the package ID after the first Play release. Accept the Play App Signing agreement in Play Console yourself, after reading its terms. Use a dedicated upload key; Google manages or imports the app signing key separately. Never commit signing keys or passwords.
+The separate Play package ID is `dk.ytp.nexdrive`, target API 36. Do not change the package ID after the first Play release. Accept the Play App Signing agreement in Play Console yourself, after reading its terms. Use a dedicated upload key; Google manages or imports the app signing key separately. Never commit signing keys or passwords.
 
 For a **new Play app only**, generate a new upload key locally, or use the existing Play upload key if already registered:
 
@@ -27,7 +27,7 @@ Record the passwords securely and back up the keystore. Add these GitHub Actions
 - `PLAY_UPLOAD_KEY_PASSWORD`
 - `MAPBOX_DOWNLOADS_TOKEN` only if dependency resolution requires it
 
-Choose **Actions → Build NexDrive for Google Play → Run workflow**. Enter a strictly increasing versionCode (larger than every Play upload; for the first upload, e.g. 1), enable **build_signed_bundle**, and download the AAB artifact after successful checks. The workflow never publishes automatically to Google Play, and the GitHub APK signing/update workflow remains separate.
+Choose **Actions → Build NexDrive for Google Play → Run workflow**. Enter a strictly increasing versionCode (larger than every Play upload; for this corrected release use 2; increment for future uploads), enable **build_signed_bundle**, and download the AAB artifact after successful checks. The workflow never publishes automatically to Google Play, and the GitHub APK signing/update workflow remains separate.
 
 CI runs Play compile, unit tests and lint; for production it requires the dedicated upload key, checks the AAB signature, merged manifest, version, dangerous unnecessary permissions and 64-bit ELF load segment alignment. Also verify bundle ZIP alignment with the official bundletool (`bundletool dump config --bundle=...` should show PAGE_ALIGNMENT_16K) and test Android 15/16 devices configured for 16 KB pages. Native dependencies such as Valhalla must pass both packaging and runtime checks.
 
