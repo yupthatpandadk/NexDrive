@@ -59,7 +59,7 @@ The Play flavor uses trusted Android Auto hosts and official navigation template
 
 ## 5. License and publishing
 
-NexDrive is derived from GPL-3.0 software. Provide corresponding source for the exact distributed binary according to the license, preserve upstream copyright/LICENSE/NOTICE, and verify third-party content/provider terms, including map attribution and any map pack redistribution. The current repository is private; the privacy site does not satisfy source-code obligations by itself. Arrange compliant source availability before distributing the app.
+NexDrive is derived from GPL-3.0 software. Provide corresponding source for the exact distributed binary according to the license, preserve upstream copyright/LICENSE/NOTICE, and verify third-party content/provider terms, including map attribution and any map pack redistribution. The repository is public; make the corresponding exact release source available and preserve license notices. The privacy site does not substitute for the source-code obligations.
 
 Run through Play Console internal testing, any applicable closed-testing requirement, Android Auto review and pre-launch reports. Do not declare approval until Google has reviewed the release.
 
@@ -70,3 +70,7 @@ Official references:
 - https://support.google.com/googleplay/android-developer/answer/10144311
 - https://developer.android.com/docs/quality-guidelines/car-app-quality
 - https://developer.android.com/guide/practices/page-sizes
+
+## Offline signing fallback
+
+Main-branch builds with `[play-unsigned]` in the head commit message create an explicitly **UNSIGNED** Play app bundle after the Play compile/test checks. Other main-branch pushes only compile/test. This file is not upload-ready. The workflow can also be dispatched with `build_unsigned_bundle` and the desired unused version code. Use a user-controlled dedicated Google Play upload key, never the committed test key. Sign the extracted AAB locally using JDK `jarsigner` and verify the result and upload-certificate fingerprint before uploading it in Play Console. Keep a secure backup of the upload key and password outside GitHub; never put the keystore or password in source, logs, or artifacts. The separate signed CI workflow requires the existing four dedicated GitHub Actions secrets and remains available.

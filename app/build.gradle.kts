@@ -15,6 +15,8 @@ val appId: String = (findProperty("appId") as String?)?.takeIf { it.isNotBlank()
 // The GitHub repo the app checks for updates and sends bug reports to. On GitHub's build this is filled in automatically with
 // the repo the build runs in (so it's always yours); "updateRepo" in gradle.properties is only used for builds made elsewhere.
 val withPlay = project.hasProperty("withPlay")
+val playUnsignedForLocalSigning = findProperty("playUnsignedForLocalSigning") == "true"
+require(!playUnsignedForLocalSigning || withPlay) { "Unsigned Play bundles require -PwithPlay" }
 val playVersionCode = (findProperty("playVersionCode") as String?)?.let { value ->
     requireNotNull(value.toIntOrNull()?.takeIf { it in 1..2100000000 }) { "playVersionCode must be a positive Google Play version code" }
 }
@@ -57,7 +59,7 @@ android {
     val playKeystore = System.getenv("PLAY_UPLOAD_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) }
     val playCredentials = listOf("PLAY_UPLOAD_STORE_PASSWORD", "PLAY_UPLOAD_KEY_ALIAS", "PLAY_UPLOAD_KEY_PASSWORD")
     signingConfigs {
-        if (withPlay && playKeystore?.isFile == true && playCredentials.all { !System.getenv(it).isNullOrBlank() }) {
+        if (withPlay && !playUnsignedForLocalSigning && playKeystore?.isFile == true && playCredentials.all { !System.getenv(it).isNullOrBlank() }) {
             create("playUpload") {
                 storeFile = playKeystore
                 storePassword = System.getenv("PLAY_UPLOAD_STORE_PASSWORD")
@@ -159,7 +161,11 @@ tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyPrivacyPo
 tasks.configureEach {
     if (name == "bundlePlayRelease") doFirst {
         check(playVersionCode != null) { "Pass -PplayVersionCode=<new Play version code>" }
-        check(android.signingConfigs.findByName("playUpload") != null) { "A dedicated Play upload key is required" }
+        if (playUnsignedForLocalSigning) {
+            check(android.signingConfigs.findByName("playUpload") == null) { "Offline-signing bundles must be unsigned" }
+        } else {
+            check(android.signingConfigs.findByName("playUpload") != null) { "A dedicated Play upload key is required" }
+        }
     }
 }
 

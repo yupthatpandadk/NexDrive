@@ -31,6 +31,10 @@ on:
         description: "Build production AAB with the dedicated Play upload key (otherwise compile/test only)"
         type: boolean
         default: false
+      build_unsigned_bundle:
+        description: "Build an UNSIGNED AAB for offline signing (do not upload to Play yet)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,8 +58,11 @@ jobs:
       - name: Validate inputs and prepare release notes
         env:
           PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+          BUILD_SIGNED: ${{ inputs.build_signed_bundle || false }}
+          BUILD_UNSIGNED: ${{ inputs.build_unsigned_bundle || false }}
         run: |
           set -euo pipefail
+          if [[ "$BUILD_SIGNED" == true && "$BUILD_UNSIGNED" == true ]]; then echo "::error::Choose either signed or unsigned bundle, not both"; exit 1; fi
           [[ "$PLAY_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( PLAY_VERSION_CODE <= 2100000000 )) || { echo "::error::Invalid Google Play versionCode"; exit 1; }
           mkdir -p app/src/main/assets
           awk '/^##[[:space:]]+/ { if (f) exit; f=1; next } f { print }' CHANGELOG.md > app/src/main/assets/whatsnew.md
@@ -65,6 +72,34 @@ jobs:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
           PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:lintPlayDebug
+      - name: Build unsigned Play AAB for offline signing
+        if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+        run: gradle -PwithPlay -PplayUnsignedForLocalSigning=true "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
+      - name: Check unsigned bundle manifest and native library alignment
+        if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
+        env:
+          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
+        run: |
+          set -euo pipefail
+          AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
+          test -f "$AAB"
+          python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); assert not any(n.upper().startswith("META-INF/") and n.upper().endswith((".SF",".RSA",".DSA",".EC")) for n in z.namelist()), "Expected unsigned AAB"' "$AAB"
+          MANIFEST=$(find app/build/intermediates/merged_manifests/playRelease -name AndroidManifest.xml -print -quit)
+          test -f "$MANIFEST"
+          python3 scripts/check_play_bundle.py "$AAB" "$MANIFEST" "$PLAY_VERSION_CODE"
+          mkdir -p unsigned-play-dist
+          cp "$AAB" "unsigned-play-dist/NexDrive-play-UNSIGNED-$PLAY_VERSION_CODE.aab"
+          sha256sum unsigned-play-dist/*.aab > unsigned-play-dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
+        with:
+          name: NexDrive-Play-UNSIGNED-${{ inputs.version_code || '1' }}
+          path: unsigned-play-dist/
+          if-no-files-found: error
+          retention-days: 7
       - name: Restore dedicated Play upload key
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
         env:
