@@ -54,7 +54,7 @@ import androidx.compose.ui.window.DialogProperties
 /** The Google Group testers join (joining it is what lets them into the closed test). */
 internal const val PLAY_GROUP_URL = ""
 /** Google's page for joining the closed test, which then leads to the Play Store. */
-internal const val PLAY_TEST_URL = "https://play.google.com/apps/testing/dk.ytp.nexdrive"
+internal const val PLAY_TEST_URL = "https://play.google.com/apps/testing/com.nexdrive.app.play"
 
 /**
  * Whether the "Install from Play" button is open yet: it stays behind its "Coming soon" sign until the repository holds a

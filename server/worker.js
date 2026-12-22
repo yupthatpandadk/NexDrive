@@ -8,7 +8,7 @@
 // Secrets (set with `wrangler secret put NAME`): MAPBOX_USER, MAPBOX_SECRET, TOMTOM_KEY, SESSION_SECRET, GOOGLE_SERVICE_ACCOUNT.
 // The keys never leave this server: the app only ever sees hour-long tokens.
 
-const PACKAGE = "dk.ytp.nexdrive";
+const PACKAGE = "com.nexdrive.app.play";
 const PRODUCT = "nexdrive_plus";
 const HOUR = 3600;
 // what an hour-long Mapbox token may do: Plus gets the full map (3D, satellite, traffic) and Mapbox's routes and search;
