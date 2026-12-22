@@ -4,12 +4,12 @@
 
 **Your Road, Your Way**
 
-Free sat nav for Android car head units and phones, with Android Auto support. No ads, no account and no tracking.
+Free sat nav for Android car head units and phones, with Android Auto support. No ads and no NexDrive account. Online features use third-party map and data services; see the [privacy policy](PRIVACY.md).
 
 ⬇️ **Download:** see the `app` release on this repo's Releases page (after your first publish, the link is
 `https://github.com/<your-username>/<your-repo>/releases/download/app/NexDrive-public.apk`).
 
-New here? **[SETUP.md](SETUP.md)** explains how to build, publish and change the app.
+New here? **[SETUP.md](SETUP.md)** explains how to build, publish and change the app. For the Google Play package, follow **[Google Play release preparation](docs/GOOGLE_PLAY.md)**.
 
 ---
 

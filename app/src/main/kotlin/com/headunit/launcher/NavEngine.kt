@@ -2050,6 +2050,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     /** Downloads the new version and opens Android's installer (asking first for permission to install, if it's needed). */
     fun installAppUpdate() {
+        if (!Updater.enabled) return
         val u = appUpdate ?: return
         if (updateBusy) return
         if (!Updater.canInstall(ctx)) {
@@ -4990,7 +4991,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     /** Camera alerts are on: switched on in Settings, and not in a country that bans them (unless you've chosen to keep them there). */
-    fun camerasOn(): Boolean = prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) && !(detectedCountry in CAMERA_BANNED && prefs.b(PreferenceKeys.CAMBANOBEY, true))
+    fun camerasOn(): Boolean = prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) && !(detectedCountry in CAMERA_BANNED && (BuildConfig.STORE == "play" || prefs.b(PreferenceKeys.CAMBANOBEY, true)))
 
     /**
      * Says that camera warnings have been switched off, the first time you're in a country that bans them, and never again for
@@ -5000,7 +5001,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     private fun noteCameraBan() {
         val cc = detectedCountry
         val name = CAMERA_BANNED[cc] ?: return
-        if (!prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) || !prefs.b(PreferenceKeys.CAMBANOBEY, true)) return
+        if (!prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) || (BuildConfig.STORE != "play" && !prefs.b(PreferenceKeys.CAMBANOBEY, true))) return
         val seen = prefs.s(PreferenceKeys.CAMBAN_SEEN, "").split(',').filter { it.isNotBlank() }
         if (cc in seen) return
         prefs.put(PreferenceKeys.CAMBAN_SEEN, (seen + cc).joinToString(","))

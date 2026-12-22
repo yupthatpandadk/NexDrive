@@ -14,6 +14,10 @@ val appSlogan: String = (findProperty("appSlogan") as String?).orEmpty().trim()
 val appId: String = (findProperty("appId") as String?)?.takeIf { it.isNotBlank() } ?: "com.nexdrive.app"
 // The GitHub repo the app checks for updates and sends bug reports to. On GitHub's build this is filled in automatically with
 // the repo the build runs in (so it's always yours); "updateRepo" in gradle.properties is only used for builds made elsewhere.
+val withPlay = project.hasProperty("withPlay")
+val playVersionCode = (findProperty("playVersionCode") as String?)?.let { value ->
+    requireNotNull(value.toIntOrNull()?.takeIf { it in 1..2100000000 }) { "playVersionCode must be a positive Google Play version code" }
+}
 val updateRepo: String = System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() }
     ?: (findProperty("updateRepo") as String?).orEmpty()
 // Your own donation link (leave blank in gradle.properties to hide the Donate button and card).
@@ -50,7 +54,17 @@ android {
     // Android 9 and newer move to the new key while older ones keep updating.
     val repoKeystore = generateSequence(rootDir) { it.parentFile }.take(6).map { File(it, "signing.keystore") }.firstOrNull { it.isFile }
     fun secret(name: String, fallback: String) = System.getenv(name)?.takeIf { it.isNotBlank() } ?: fallback
+    val playKeystore = System.getenv("PLAY_UPLOAD_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { file(it) }
+    val playCredentials = listOf("PLAY_UPLOAD_STORE_PASSWORD", "PLAY_UPLOAD_KEY_ALIAS", "PLAY_UPLOAD_KEY_PASSWORD")
     signingConfigs {
+        if (withPlay && playKeystore?.isFile == true && playCredentials.all { !System.getenv(it).isNullOrBlank() }) {
+            create("playUpload") {
+                storeFile = playKeystore
+                storePassword = System.getenv("PLAY_UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("PLAY_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("PLAY_UPLOAD_KEY_PASSWORD")
+            }
+        }
         if (repoKeystore != null) create("stable") {
             storeFile = repoKeystore
             // (the fallback is the old key's well-known debug password, for a build made without the secrets)
@@ -74,7 +88,8 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             isDebuggable = false
-            signingConfig = signingConfigs.findByName("stable") ?: signingConfigs.getByName("debug")
+            // Never use the GitHub/test/debug key for a Play bundle. The Play workflow fails closed without an upload key.
+            signingConfig = if (withPlay) signingConfigs.findByName("playUpload") else signingConfigs.findByName("stable") ?: signingConfigs.getByName("debug")
         }
     }
     testOptions { unitTests.isReturnDefaultValues = true }
@@ -106,6 +121,9 @@ android {
         create("play") {
             dimension = "key"
             applicationIdSuffix = ".play"
+            playVersionCode?.let { versionCode = it; versionName = "1.0.$it" }
+            // No external donation link is embedded in the Play build.
+            buildConfigField("String", "DONATE_URL", kq(""))
             // called NexDrive Maps on the home screen, in Android Auto and in its own messages, so it's easy to tell from the GitHub one
             resValue("string", "app_name", appName)
             buildConfigField("String", "TOMTOM_API_KEY", "\"\"")
@@ -120,6 +138,7 @@ android {
             buildConfigField("String", "KEY_SERVER", "\"\"")
         }
     }
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/privacyAssets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -128,6 +147,19 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // the Mapbox map and the offline router (Valhalla) both bring the C++ runtime: one copy is kept
         jniLibs.pickFirsts += "**/libc++_shared.so"
+    }
+}
+
+// Bundle the same policy that will be published online; it remains readable offline in the app.
+val copyPrivacyPolicy by tasks.registering(Copy::class) {
+    from(rootProject.file("PRIVACY.md"))
+    into(layout.buildDirectory.dir("generated/privacyAssets"))
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyPrivacyPolicy) }
+tasks.configureEach {
+    if (name == "bundlePlayRelease") doFirst {
+        check(playVersionCode != null) { "Pass -PplayVersionCode=<new Play version code>" }
+        check(android.signingConfigs.findByName("playUpload") != null) { "A dedicated Play upload key is required" }
     }
 }
 

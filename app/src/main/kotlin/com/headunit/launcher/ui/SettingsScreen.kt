@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.headunit.launcher.BuildConfig
+import com.headunit.launcher.R
 import com.headunit.launcher.FuelFinder
 import com.headunit.launcher.Geo
 import com.headunit.launcher.L
@@ -828,7 +829,7 @@ private fun AlertsSection(prefs: Prefs, engine: NavEngine) {
     }
     SGroup(L.t("Cameras")) {
         SToggle(prefs, L.t("Speed cameras"), "cameras", true, L.t("Spoken and on-screen warnings as you come up to one"))
-        if (prefs.b(PreferenceKeys.CAMERA_WARNINGS, true)) SToggle(prefs, L.t("Off where they're banned"), "cambanobey", true, L.t("France, Germany and Switzerland don't allow camera warnings, so they switch off there by themselves"))
+        if (BuildConfig.STORE != "play" && prefs.b(PreferenceKeys.CAMERA_WARNINGS, true)) SToggle(prefs, L.t("Off where they're banned"), "cambanobey", true, L.t("France, Germany and Switzerland don't allow camera warnings, so they switch off there by themselves"))
         SToggle(prefs, L.t("Average speed checks"), "avgzones", true, L.t("Shows your average against the limit"))
     }
     SGroup(L.t("Hazards"), footer = L.t("Speed bumps, schools, level crossings and fords come from OpenStreetMap, so some may be missing.")) {
@@ -1436,7 +1437,10 @@ private fun AndroidAutoSection(prefs: Prefs) {
         val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micOk = granted }
         SGroup(L.t("Voice search on the car screen"), footer = L.t("With the microphone allowed, the microphone button on the car screen listens straight away. Without it, the button opens Android Auto's search screen, which has a microphone of its own.")) {
             SItem(L.t("Microphone"), if (micOk) L.t("Allowed") else L.t("Not allowed")) {
-                if (!micOk) SButton(L.t("Allow"), primary = true) { askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+                if (!micOk) SButton(L.t("Allow"), primary = true) {
+                    if (BuildConfig.STORE == "play") com.headunit.launcher.PlayPrivacy.explainMic(ctx) { askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+                    else askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                }
             }
         }
     }
@@ -1567,13 +1571,14 @@ private fun AboutSection(prefs: Prefs, engine: NavEngine) {
     // (here so the crash report further down can open it too)
     var feedback by remember { mutableStateOf(false) }
     if (feedback) FeedbackDialog(engine) { feedback = false }
-    SGroup(L.t("Feedback"), footer = L.t("Ideas and bug reports are very welcome, here or on GitHub and Reddit.")) {
-        SItem(L.t("Feedback or a problem"), L.t("Sends a report with the app version, your unit and the last crash, so it's quick to fix")) { SButton(L.t("Report"), primary = true) { feedback = true } }
+    SGroup(L.t("Feedback"), footer = if (BuildConfig.STORE == "play") "yupthatpanda@gmail.com" else L.t("Ideas and bug reports are very welcome, here or on GitHub and Reddit.")) {
+        SItem(L.t("Feedback or a problem"), if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_feedback) else L.t("Sends a report with the app version, your unit and the last crash, so it's quick to fix")) { SButton(L.t("Report"), primary = true) { feedback = true } }
     }
     if (BuildConfig.STORE != "play" && donateEnabled) SGroup(L.t("Support NexDrive")) {
         SItem(L.t("Donate"), L.t("Free, no ads. Donations help keep it going")) { SButton(L.t("Donate"), primary = true) { donating = true } }
     }
     SGroup(BuildConfig.APP_NAME, footer = BuildConfig.APP_SLOGAN.ifBlank { null }) {
+        SItem(ctx.getString(R.string.privacy_title)) { SButton(ctx.getString(R.string.privacy_read)) { com.headunit.launcher.PlayPrivacy.showPolicy(ctx) } }
         SItem(L.t("Version"), BuildConfig.VERSION_NAME) { SButton(L.t("What's new")) { WhatsNewCard.reopen = true } }
         if (com.headunit.launcher.Updater.enabled) {
             SItem(L.t("Check for updates"), engine.updateStatus.ifBlank { null }) {
@@ -1588,7 +1593,10 @@ private fun AboutSection(prefs: Prefs, engine: NavEngine) {
     SGroup(L.t("Permissions"), footer = L.t("While a route is running, guidance carries on when you switch apps and a notification shows. Allow notifications so it can appear.")) {
         val hasLoc = ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         SItem(L.t("Location"), if (hasLoc) L.t("Allowed") else L.t("Not allowed: navigation needs it")) {
-            SButton(L.t("App permissions"), primary = !hasLoc) { openSystemSettings(ctx, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg) }
+            SButton(L.t("App permissions"), primary = !hasLoc) {
+                if (!hasLoc && BuildConfig.STORE == "play") com.headunit.launcher.PlayPrivacy.explainLocation(ctx) { openSystemSettings(ctx, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg) }
+                else openSystemSettings(ctx, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+            }
         }
         SItem(L.t("Location services")) { SButton(L.t("Open")) { openSystemSettings(ctx, Settings.ACTION_LOCATION_SOURCE_SETTINGS) } }
     }
@@ -1704,15 +1712,19 @@ private fun FeedbackDialog(engine: NavEngine, onClose: () -> Unit) {
             Text(L.t("Feedback or a problem"), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(L.t("What happened, or what would you like? Where you were and what you tapped helps."), color = c.sub, fontSize = 14.sp)
             SField(note, { note = it.take(600) }, placeholder = L.t("e.g. Rerouted the wrong way near Southampton"), width = 516.dp, fill = true)
-            Text(L.t("Sent with it: the app version, your head unit, the main settings, your downloaded areas and the last crash (no places or API keys)."), color = c.sub, fontSize = 12.sp)
+            Text(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_feedback) else L.t("Sent with it: the app version, your head unit, the main settings, your downloaded areas and the last crash (no places or API keys)."), color = c.sub, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 SButton(L.t("Close")) { onClose() }
                 SButton(L.t("Copy")) {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText(L.t("NexDrive report"), engine.feedbackReport(note)))
-                    engine.toast(L.t("Report copied: paste it into a message or a Reddit comment"), 3500)
+                    engine.toast(if (BuildConfig.STORE == "play") "Review and paste the copied report in your support email" else L.t("Report copied: paste it into a message or a Reddit comment"), 3500)
                 }
-                SButton(L.t("Send on GitHub"), primary = true) {
+                SButton(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_email) else L.t("Send on GitHub"), primary = true) {
+                    if (BuildConfig.STORE == "play") {
+                        com.headunit.launcher.PlayPrivacy.openSupport(ctx)
+                        return@SButton
+                    }
                     val title = note.lineSequence().firstOrNull()?.take(80)?.ifBlank { null } ?: L.t("Report from NexDrive {0}", com.headunit.launcher.BuildConfig.VERSION_NAME)
                     // a link has a length limit, so a very long report is cut down (Copy always has all of it)
                     val body = engine.feedbackReport(note).take(5000)
@@ -1748,10 +1760,14 @@ private fun LanguageRequestDialog(engine: NavEngine, onClose: () -> Unit) {
                 androidx.compose.material3.Checkbox(helper, { helper = it })
                 Text(L.t("I can help check the wording"), color = c.text, fontSize = 15.sp)
             }
-            Text(L.t("Opens GitHub with the request filled in: tap Submit there to send it."), color = c.sub, fontSize = 12.sp)
+            Text(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_language) else L.t("Opens GitHub with the request filled in: tap Submit there to send it."), color = c.sub, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 SButton(L.t("Close")) { onClose() }
-                SButton(L.t("Send on GitHub"), primary = true) {
+                SButton(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_email) else L.t("Send on GitHub"), primary = true) {
+                    if (BuildConfig.STORE == "play") {
+                        com.headunit.launcher.PlayPrivacy.openSupport(ctx)
+                        return@SButton
+                    }
                     val want = lang.trim()
                     if (want.isEmpty()) { engine.toast(L.t("Type the language first"), 2500); return@SButton }
                     val phone = java.util.Locale.getDefault()
