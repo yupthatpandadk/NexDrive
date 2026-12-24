@@ -160,11 +160,11 @@ private val TealDeep = GmGreenDeep
 
 /** The map screen. It looks the same whichever map colours are chosen; it takes the shared soft palette. */
 @Composable
-fun ImmersiveNav(engine: NavEngine, onSettings: () -> Unit) {
+fun ImmersiveNav(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: () -> Unit = onSettings) {
     val base = LocalVw.current
     val glass = engine.prefs.b(PreferenceKeys.GLASS, true)
     val v = remember(base, glass) { navVw(base).let { if (glass) glassVw(it) else it } }
-    CompositionLocalProvider(LocalVw provides v) { FixedSides { MapScreen(engine, onSettings) } }
+    CompositionLocalProvider(LocalVw provides v) { FixedSides { MapScreen(engine, onSettings, onOfflineArea) } }
 }
 
 // ------------------------------------------------------------------ small building blocks
@@ -221,7 +221,7 @@ private fun SheetHeading(text: String) {
 // ------------------------------------------------------------------ the screen
 
 @Composable
-private fun MapScreen(engine: NavEngine, onSettings: () -> Unit) {
+private fun MapScreen(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: () -> Unit) {
     val c = LocalVw.current
     val shareEta = rememberShareEta(engine)
     var q by rememberSaveable { mutableStateOf("") }
@@ -669,7 +669,7 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit) {
                 .onGloballyPositioned { report(1, it.boundsInParent()) }) {
                 // (in the trip card's place: everything that keeps clear of the trip card, the speed, re-centre and your arrow, keeps
                 // clear of the sheet the same way)
-                HomeSheet(engine, engine.prefs.b(PreferenceKeys.MEDIA_BAR, false) && com.headunit.launcher.MediaNow.showing(), screenH, { engine.prefs.put("settingscat", 12); sheet = false; onSettings() }) { try { focus.requestFocus() } catch (_: Exception) {} }
+                HomeSheet(engine, engine.prefs.b(PreferenceKeys.MEDIA_BAR, false) && com.headunit.launcher.MediaNow.showing(), screenH, { sheet = false; onOfflineArea() }) { try { focus.requestFocus() } catch (_: Exception) {} }
             } else
             Box(Modifier.align(tripAlign).then(if (narrow) Modifier.fillMaxWidth().sides(end = 16.dp) else Modifier).onSizeChanged { tripPx = it.height; tripWPx = it.width }
                 .onGloballyPositioned { report(1, it.boundsInParent()) }) {
@@ -1757,25 +1757,30 @@ private fun DepartureNudge(engine: NavEngine) {
     }
 }
 
-/** You're outside every map you've downloaded: a line to get this area (only when you have downloaded some). */
+/** An offline coverage warning opens the dedicated area download controls, not the general settings list. */
 @Composable
 private fun OfflineHealth(engine: NavEngine, onOffline: () -> Unit) {
     val c = LocalVw.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val here = engine.fix?.pos ?: return
+    if (engine.packBusy) return
     val cell = "${Math.round(here.lat * 20)},${Math.round(here.lon * 20)}"
-    val outside by androidx.compose.runtime.produceState(false, cell) {
+    val coverage by androidx.compose.runtime.produceState(com.headunit.launcher.OfflineCoverage.NONE, cell, engine.packRev) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try { com.headunit.launcher.OfflineRouter.installedIds(ctx).isNotEmpty() && com.headunit.launcher.OfflineRouter.areaFor(ctx, here) == null } catch (e: Exception) { false }
+            try {
+                val boxes = com.headunit.launcher.OfflineRouter.installedIds(ctx).map { com.headunit.launcher.OfflineRouter.bounds(ctx, it) }
+                com.headunit.launcher.OfflineAreaBannerPolicy.coverage(here, boxes)
+            } catch (e: Exception) { com.headunit.launcher.OfflineCoverage.UNKNOWN }
         }
     }
-    if (!outside) return
+    val outside = coverage == com.headunit.launcher.OfflineCoverage.OUTSIDE
+    if (!outside && coverage != com.headunit.launcher.OfflineCoverage.UNKNOWN) return
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Warn.copy(alpha = 0.14f)).clickable { onOffline() }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.CloudDownload, null, tint = Warn, modifier = Modifier.size(20.dp))
-        Text(L.t("You're outside your downloaded maps"), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(L.t(if (outside) "You're outside your downloaded maps" else "Offline map coverage could not be verified"), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 10.dp).weight(1f))
-        Text(L.t("Get this area"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(L.t(if (outside) "Get this area" else "Check offline maps"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
     }
 }
 

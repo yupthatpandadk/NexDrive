@@ -786,7 +786,14 @@ object L {
             "Passengers only while driving. Drivers: use this screen only when safely parked." to "Kun for passagerer under kørsel. Føreren må kun bruge denne skærm, når bilen holder sikkert parkeret.",
             "This stop is already on the list, is the destination, or the stop limit has been reached." to "Stoppet er allerede på listen, er destinationen, eller der er nået det maksimale antal stop.",
             "Route was not updated. Check the connection or the current stops and try again." to "Ruten blev ikke opdateret. Tjek forbindelsen eller de aktuelle stop, og prøv igen.",
-            "Updating route…" to "Opdaterer ruten…"
+            "Updating route…" to "Opdaterer ruten…",
+            "You're outside your downloaded maps" to "Du er uden for dine downloadede kort",
+            "Get this area" to "Hent område",
+            "Offline map coverage could not be verified" to "Kortdækningen kunne ikke bekræftes",
+            "Check offline maps" to "Tjek offlinekort",
+            "Finding your area…" to "Finder dit område…",
+            "Your area could not be determined." to "Dit område kunne ikke bestemmes.",
+            "Suggested from your last detected country. Check the area before downloading." to "Forslag ud fra dit senest registrerede land. Kontrollér området, før du downloader."
         ))
         // Brazilian Portuguese: everything Portuguese has, in Brazil's words, then the whole-phrase fixes
         m["ptbr"]?.let { br -> for ((en, eu) in m["pt"].orEmpty()) br[en] = try { I18nPtBr.convert(eu) } catch (e: Throwable) { eu } }

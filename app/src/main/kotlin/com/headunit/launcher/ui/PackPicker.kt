@@ -47,8 +47,10 @@ internal fun PackPickerDialog(current: PackRegion, onPick: (PackRegion) -> Unit,
     var q by remember { mutableStateOf("") }
     // the country that's open to show its regions (the one the current pick is in, to start with)
     var open by remember { mutableStateOf(current.parent.ifBlank { null }) }
-    val near by androidx.compose.runtime.produceState<Pair<PackRegion, PackRegion?>?>(null, here) {
-        value = if (here == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { PackRegions.nearYou(here) } catch (e: Exception) { null } }
+    // Capture one position for this picker opening; tiny GPS changes must not launch repeated reverse lookups.
+    val lookupPosition = remember { here }
+    val near by androidx.compose.runtime.produceState<Pair<PackRegion, PackRegion?>?>(null, lookupPosition) {
+        value = if (lookupPosition == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { PackRegions.nearYou(lookupPosition) } catch (e: Exception) { null } }
     }
     val shown = if (q.isBlank()) PackRegions.all.filter { it.group == group && it.parent.isBlank() }
                 else PackRegions.all.filter { it.name.contains(q.trim(), true) || it.group.contains(q.trim(), true) || it.also.any { a -> a.contains(q.trim(), true) } }

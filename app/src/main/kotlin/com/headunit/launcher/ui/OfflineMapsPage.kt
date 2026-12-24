@@ -73,19 +73,42 @@ private fun fmtSize(b: Long): String = if (b >= 1_000_000_000L) "%.1f GB".format
 
 /** The downloaded areas: what's on the unit, which is in use, add another, update and delete. */
 @Composable
-internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine) {
+internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine, focusArea: Boolean = false) {
     val c = LocalVw.current
     val ctx = LocalContext.current
     @Suppress("UNUSED_VARIABLE") val rev = engine.packRev // re-read the files when a download, switch or delete finishes
     @Suppress("UNUSED_VARIABLE") val pick = prefs.s(PreferenceKeys.PACK_REGION, "")   // redraw when the area to add changes
-    val region = engine.chosenPack()
     val have = engine.installedPacks()
     val activeId = engine.installedPackId()
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    // A banner must not reuse a previously selected country, or fall back to England & Wales.
+    // Use the current GPS position through the existing area lookup; the last detected country is a fallback.
+    var bannerRegion by remember(focusArea) { mutableStateOf<com.headunit.launcher.PackRegion?>(if (focusArea) PackRegions.suggestFor(engine.detectedCountry) else null) }
+    var resolvingArea by remember(focusArea) { mutableStateOf(focusArea) }
+    var manuallyPicked by remember(focusArea) { mutableStateOf(false) }
+    var usedCountryFallback by remember(focusArea) { mutableStateOf(false) }
+    LaunchedEffect(focusArea) {
+        if (focusArea) {
+            val here = engine.fix?.pos
+            val near = if (here != null && engine.online()) withContext(Dispatchers.IO) {
+                try { PackRegions.nearYou(here)?.first } catch (e: Exception) { null }
+            } else null
+            if (!manuallyPicked) {
+                bannerRegion = near ?: PackRegions.suggestFor(engine.detectedCountry)
+                usedCountryFallback = near == null && bannerRegion != null
+                if (bannerRegion == null) picking = true
+            }
+            resolvingArea = false
+        }
+    }
+    val selectedRegion = if (focusArea) bannerRegion else engine.chosenPack()
+    val region = selectedRegion ?: engine.chosenPack()
     // has the area to add been built yet? (checked when it changes)
-    var avail by remember(region.id) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(region.id, have.size) { if (region.id !in have) avail = withContext(Dispatchers.IO) { PackRegions.available(region) } }
+    var avail by remember(selectedRegion?.id) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(selectedRegion?.id, have.size, resolvingArea) {
+        if (selectedRegion != null && !resolvingArea && region.id !in have) avail = withContext(Dispatchers.IO) { PackRegions.available(region) }
+    }
     // sizes and free space are worked out in the background (a pack's font folder holds thousands of small files)
     val sizes by androidx.compose.runtime.produceState(emptyMap<String, Long>(), have, rev) {
         value = withContext(Dispatchers.IO) { have.associateWith { OfflineRouter.sizeOf(OfflineRouter.packDir(ctx, it)) } }
@@ -100,6 +123,29 @@ internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine) {
         value = withContext(Dispatchers.IO) { try { android.os.StatFs(OfflineRouter.packsRoot(ctx).path).availableBytes } catch (e: Exception) { -1L } }
     }
 
+    // The usual page keeps its existing order. The banner opens it with the relevant area controls at the top.
+    val addArea: @Composable () -> Unit = {
+        SGroup(L.t("Add an area")) {
+            if (resolvingArea) {
+                SItem(L.t("Finding your area…"), null) { SButton(L.t("Change")) { picking = true } }
+            } else if (selectedRegion == null) {
+                SItem(L.t("Choose an area"), L.t("Your area could not be determined.")) { SButton(L.t("Change")) { picking = true } }
+            } else {
+                SItem(L.t("Area"), region.name + " · " + region.group) { SButton(L.t("Change")) { picking = true } }
+                if (focusArea && usedCountryFallback) SNote(L.t("Suggested from your last detected country. Check the area before downloading."))
+                if (region.id !in have && avail == false) SNote(L.t("The {0} pack hasn't been built yet, so it can't be downloaded at the moment.", region.name))
+                SItem(if (region.id in have) L.t("{0} is already downloaded", region.name) else L.t("Download {0}", region.name), L.t("Best done on Wi-Fi: a country is usually 1 to 4 GB")) {
+                    SButton(if (engine.packBusy) L.t("Downloading…") else if (region.id in have) L.t("Update") else L.t("Download"), primary = true) {
+                        prefs.put(PreferenceKeys.PACK_REGION, region.id)
+                        engine.downloadRegion(region)
+                    }
+                }
+            }
+            if (engine.packBusy || resolvingArea) LinearProgressIndicator(color = c.accent, trackColor = c.tile, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+            if (engine.packStatus.isNotBlank()) SNote((engine.packDownloading?.let { PackRegions.byId(it).name + ": " } ?: "") + engine.packStatus + if (engine.packBusy) L.t(" · you can leave this page") else "")
+        }
+    }
+    if (focusArea) addArea()
     MapboxOfflineGroup(prefs, engine)
     SGroup(L.t("Downloaded areas"), footer = L.t("Keep as many areas as you like: the one you're in is used automatically (routes work offline within one area). Each is a snapshot of the roads on the day it was built, so update now and then.") + if (free >= 0) " ${fmtSize(free)} free." else "") {
         if (have.isEmpty()) SNote(L.t("Nothing downloaded yet. Pick an area below and download it on Wi-Fi."))
@@ -127,15 +173,7 @@ internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine) {
         val age = engine.packAgeDays()
         if (age != null && age >= 120 && !engine.packBusy) SNote(L.t("The area in use is about {0} months old. Update it on Wi-Fi to pick up new roads and junction changes.", age / 30))
     }
-    SGroup(L.t("Add an area")) {
-        SItem(L.t("Area"), region.name + " · " + region.group) { SButton(L.t("Change")) { picking = true } }
-        if (region.id !in have && avail == false) SNote(L.t("The {0} pack hasn't been built yet, so it can't be downloaded at the moment.", region.name))
-        SItem(if (region.id in have) L.t("{0} is already downloaded", region.name) else L.t("Download {0}", region.name), L.t("Best done on Wi-Fi: a country is usually 1 to 4 GB")) {
-            SButton(if (engine.packBusy) L.t("Downloading…") else if (region.id in have) L.t("Update") else L.t("Download"), primary = true) { engine.downloadRegion(region) }
-        }
-        if (engine.packBusy) LinearProgressIndicator(color = c.accent, trackColor = c.tile, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        if (engine.packStatus.isNotBlank()) SNote((engine.packDownloading?.let { PackRegions.byId(it).name + ": " } ?: "") + engine.packStatus + if (engine.packBusy) L.t(" · you can leave this page") else "")
-    }
+    if (!focusArea) addArea()
     DownloadManyGroup(engine, have, free)
     SGroup(L.t("Without signal")) {
         SToggle(prefs, L.t("Offline mode"), PreferenceKeys.OFFLINE_MODE, false,
@@ -145,7 +183,13 @@ internal fun OfflineMapsContent(prefs: Prefs, engine: NavEngine) {
         SChoice(L.t("Which map to draw"), listOf("auto" to L.t("Auto"), "always" to L.t("Downloaded"), "never" to L.t("Online")), prefs.s(PreferenceKeys.OFF_MAP, "auto"),
             L.t("Auto: with no signal Mapbox's map carries on with the areas it has stored (where you've been recently, and saved Mapbox areas); the downloaded pack's map takes over only where Mapbox has nothing, and the online map comes back with signal")) { prefs.put(PreferenceKeys.OFF_MAP, it); engine.restyle() }
     }
-    if (picking) PackPickerDialog(region, { prefs.put(PreferenceKeys.PACK_REGION, it.id) }, engine.fix?.pos ?: engine.map.center()) { picking = false }
+    if (picking) PackPickerDialog(region, {
+        manuallyPicked = true
+        bannerRegion = it
+        resolvingArea = false
+        usedCountryFallback = false
+        prefs.put(PreferenceKeys.PACK_REGION, it.id)
+    }, if (engine.online()) engine.fix?.pos ?: engine.map.center() else null) { picking = false }
 }
 
 /** Download every area at once, or every area in one part of the world, one after another. */

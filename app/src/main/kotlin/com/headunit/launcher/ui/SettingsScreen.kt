@@ -127,22 +127,23 @@ private val sections: List<Section> get() = listOf(
 
 /** Every setting in one screen: sections on the left, the chosen section on the right, in the map screen's soft style. */
 @Composable
-fun SettingsScreen(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
+fun SettingsScreen(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, openOfflineArea: Boolean = false) {
     val base = LocalVw.current
     val v = remember(base) { navVw(base) }
-    CompositionLocalProvider(LocalVw provides v) { SettingsBody(prefs, engine, onClose) }
+    CompositionLocalProvider(LocalVw provides v) { SettingsBody(prefs, engine, onClose, openOfflineArea) }
 }
 
 @Composable
-private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
+private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, openOfflineArea: Boolean) {
     val c = LocalVw.current
     // opens on the page you were last on (kept between visits)
-    var cat by rememberSaveable { mutableIntStateOf(prefs.i("settingscat", 0).coerceIn(0, sections.size - 1)) }
+    var cat by rememberSaveable(openOfflineArea) { mutableIntStateOf(com.headunit.launcher.OfflineAreaBannerPolicy.initialSection(prefs.i("settingscat", 0), sections.size, openOfflineArea)) }
     androidx.compose.runtime.LaunchedEffect(cat) { prefs.put("settingscat", cat) }
     // portrait / narrow: one pane at a time (the section list, or the open section with a back arrow)
     val narrowS = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 720
-    var showList by rememberSaveable { mutableStateOf(true) }
-    androidx.activity.compose.BackHandler(enabled = narrowS && !showList) { showList = true }
+    var showList by rememberSaveable(openOfflineArea) { mutableStateOf(!openOfflineArea) }
+    var focusOfflineArea by rememberSaveable(openOfflineArea) { mutableStateOf(openOfflineArea) }
+    androidx.activity.compose.BackHandler(enabled = narrowS && !showList) { showList = true; focusOfflineArea = false }
     // the Google Play testers invitation, opened from the banner at the top of the list
     var playInvite by remember { mutableStateOf(false) }
     // NexDrive Plus (Play edition, once its key server is set up)
@@ -200,7 +201,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
                 matches.forEach { r ->
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
-                            cat = r.section; highlight = r.title; query = ""; focus.clearFocus(); showList = false
+                            cat = r.section; highlight = r.title; query = ""; focus.clearFocus(); showList = false; focusOfflineArea = false
                         }.padding(horizontal = 12.dp, vertical = 9.dp),
                     ) {
                         Text(L.t(r.title), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -218,7 +219,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
                 val on = i == cat
                 val rowBg by androidx.compose.animation.animateColorAsState(if (on) c.accent.copy(alpha = 0.16f) else Color.Transparent, androidx.compose.animation.core.tween(200), label = "secBg")
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(rowBg).clickable { cat = i; highlight = null; showList = false }.padding(horizontal = 10.dp, vertical = 9.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(rowBg).clickable { cat = i; highlight = null; showList = false; focusOfflineArea = false }.padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(38.dp).clip(CircleShape).background(s.tint.copy(alpha = if (on) 0.26f else 0.16f)), contentAlignment = Alignment.Center) {
@@ -254,7 +255,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
             // portrait: the back arrow and the page name sit in a bar that stays put above everything, so going back never
             // means scrolling up first (the whole bar is the tap target)
             if (narrowS) Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(50)).clickable { showList = true }.padding(end = 12.dp),
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(50)).clickable { showList = true; focusOfflineArea = false }.padding(end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(44.dp).clip(CircleShape).background(c.tile), contentAlignment = Alignment.Center) {
@@ -286,7 +287,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit) {
                         9 -> WhileDrivingSection(prefs)
                         10 -> { PlacesSection(engine); MyRoutesGroup(engine, onShown = onClose); GpxGroup(engine, onShown = onClose); PhoneLinkGroup(prefs); SharingGroups(prefs) }
                         11 -> FuelSection(prefs, engine)
-                        12 -> { OfflineMapsContent(prefs, engine); OfflinePlacesGroup(engine) }
+                        com.headunit.launcher.OfflineAreaBannerPolicy.OFFLINE_SECTION -> { OfflineMapsContent(prefs, engine, focusArea = focusOfflineArea); OfflinePlacesGroup(engine) }
                         13 -> ScreenSection(prefs, engine)
                         14 -> AndroidAutoSection(prefs)
                         15 -> PerformanceSection(prefs)

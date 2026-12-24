@@ -355,6 +355,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
         VwTheme(dark) {
             val c = LocalVw.current
             var settings by rememberSaveable { mutableStateOf(false) }
+            var offlineAreaSettings by rememberSaveable { mutableStateOf(false) }
             // a destination shared from another app brings the map back
             val tick = engine.externalTick
             LaunchedEffect(tick) { if (tick > 0) settings = false }
@@ -380,14 +381,14 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                     SetupScreen(prefs, engine) { settings = false }
                 } else if (!settings && carOn && !phoneMap) {
                     // Android Auto is connected: the car screen has the map, so the phone shows the trip in brief
-                    CarConnectedScreen(engine, onShowMap = { phoneMap = true }, onSettings = { settings = true })
+                    CarConnectedScreen(engine, onShowMap = { phoneMap = true }, onSettings = { offlineAreaSettings = false; settings = true })
                 } else if (settings && !PipUi.on) {
                     // the map is taken off screen while the settings are open, so it is not drawing underneath them.
                     // The settings rise and fade in over a moment, so opening them doesn't feel like a jump.
                     val inA = remember { androidx.compose.animation.core.Animatable(0f) }
                     LaunchedEffect(Unit) { inA.animateTo(1f, androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = inA.value; val s = 0.97f + 0.03f * inA.value; scaleX = s; scaleY = s }) {
-                        SettingsScreen(prefs, engine, onClose = { settings = false })
+                        SettingsScreen(prefs, engine, onClose = { settings = false }, openOfflineArea = offlineAreaSettings)
                     }
                 } else {
                     // (in full screen the map reaches right up round the camera, while the cards and buttons stay clear of it, GitHub)
@@ -404,7 +405,9 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                     // (the map draws rain and snow itself now; the screen overlay is kept for fog, and for when the map can't)
                     if (prefs.b(PreferenceKeys.RAIN_EFFECTS, false) && wxCode != null && (wxCode == 45 || wxCode == 48 || !map.drawsWeather)) WeatherFx(wxCode, Modifier.fillMaxSize())
                     // (in the small picture-in-picture window, #301: just the turn and the time left over the map)
-                    if (PipUi.on) PipOverlay(engine) else NavOverlays(engine, onSettings = { settings = true })
+                    if (PipUi.on) PipOverlay(engine) else NavOverlays(engine,
+                        onSettings = { offlineAreaSettings = false; settings = true },
+                        onOfflineArea = { offlineAreaSettings = true; settings = true })
                     if (!PipUi.on && prefs.b(PreferenceKeys.PERFORMANCE_METER, false) && engine.perfLine.isNotEmpty()) Text(engine.perfLine, color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
                     if (engine.deadReckoning && !PipUi.on) DeadReckoningChip(Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
