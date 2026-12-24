@@ -781,6 +781,13 @@ object L {
         for (code in m.keys) addOwn(m, code, I18nMapDiagnostics.rows(code))
         for (code in m.keys) addOwn(m, code, I18nFavouriteSort.rows(code))
         for (code in m.keys) addOwn(m, code, I18nPhoneParking.rows(code))
+        addOwn(m, "da", listOf(
+            "Passenger route editor" to "Passager: rediger rute",
+            "Passengers only while driving. Drivers: use this screen only when safely parked." to "Kun for passagerer under kørsel. Føreren må kun bruge denne skærm, når bilen holder sikkert parkeret.",
+            "This stop is already on the list, is the destination, or the stop limit has been reached." to "Stoppet er allerede på listen, er destinationen, eller der er nået det maksimale antal stop.",
+            "Route was not updated. Check the connection or the current stops and try again." to "Ruten blev ikke opdateret. Tjek forbindelsen eller de aktuelle stop, og prøv igen.",
+            "Updating route…" to "Opdaterer ruten…"
+        ))
         // Brazilian Portuguese: everything Portuguese has, in Brazil's words, then the whole-phrase fixes
         m["ptbr"]?.let { br -> for ((en, eu) in m["pt"].orEmpty()) br[en] = try { I18nPtBr.convert(eu) } catch (e: Throwable) { eu } }
         addOwn(m, "ptbr", I18nPtBr.fixes())

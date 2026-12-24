@@ -75,3 +75,15 @@ Official references:
 ## Offline signing fallback
 
 Main-branch builds with `[play-unsigned]` in the head commit message create an explicitly **UNSIGNED** Play app bundle after the Play compile/test checks. Other main-branch pushes only compile/test. This file is not upload-ready. The workflow can also be dispatched with `build_unsigned_bundle` and the desired unused version code. Use a user-controlled dedicated Google Play upload key, never the committed test key. Sign the extracted AAB locally using JDK `jarsigner` and verify the result and upload-certificate fingerprint before uploading it in Play Console. Keep a secure backup of the upload key and password outside GitHub; never put the keystore or password in source, logs, or artifacts. The separate signed CI workflow requires the existing four dedicated GitHub Actions secrets and remains available.
+
+
+### Handset passenger route editing
+
+The phone's connected-trip screen now offers a manually opened **Passenger route editor** during active Android Auto guidance. It presents a safety notice on the handset itself. Drivers must use it only when safely parked. There is no passenger detection, no new Android Auto keyboard mode, no request from the head unit to interact with the phone, and no new service/account/permissions. The paired phone can search addresses and categories along the current car route; the car's engine commits the ordered stops only after recalculation succeeds.
+
+Manual review (Android Auto DHU with mock location or a parked vehicle operated safely):
+- Grant location while safely parked, then start a navigation route. Open the paired phone's passenger editor independently; verify the car remains on guidance and its native keyboard constraints are unchanged.
+- Search a street address on the phone and add it. Find a charging station or food along the route, add it, reorder the stops, then select **Update route**. Verify the car recalculates through the stops in that order while preserving the original destination and the next maneuver and ETA refresh.
+- Remove a stop and apply; confirm the stop list on the phone and the head unit agree. Disconnect and reconnect after a stop has been passed; verify the completed stop is not added again.
+- Simulate loss of connectivity with no usable offline route. Confirm the old guidance remains active, the draft is not silently applied or queued, and the passenger receives a failure message.
+- Change the trip or reach a stop while a draft is open; verify old edits cannot overwrite the current stop list. Verify Google Play's VI-1 parked-only permission flow independently.

@@ -21,9 +21,27 @@ object RouteSync {
     var carOn by androidx.compose.runtime.mutableStateOf(false)
         private set
 
+    /** The car engine is the authority for passenger edits; never edit a stale phone-side trip. */
+    var connectedCar by androidx.compose.runtime.mutableStateOf<NavEngine?>(null)
+        private set
+
     private fun noteCar() {
-        val on = carConnected()
-        android.os.Handler(android.os.Looper.getMainLooper()).post { carOn = on }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            connectedCar = synchronized(engines) { engines.firstOrNull { it.isCar } }
+            carOn = connectedCar != null
+        }
+    }
+
+    fun isConnectedCar(e: NavEngine): Boolean = e.isCar && synchronized(engines) { e in engines }
+
+    fun isCurrent(dest: Place, stops: List<Place>): Boolean = current == (dest to stops)
+
+    /** Update the remaining trip after a stop is reached, without rerouting the car again. */
+    fun reached(from: NavEngine, dest: Place, before: List<Place>, remaining: List<Place>) {
+        if (applying || (!from.isCar && carConnected())) return
+        val recorded = current ?: return
+        if (Geo.dist(recorded.first.pos, dest.pos) >= 30.0 || recorded.second != before) return
+        current = dest to remaining.toList()
     }
 
     /**
@@ -69,8 +87,10 @@ object RouteSync {
     /** [from] has started guidance to [dest]: the others follow. */
     fun started(from: NavEngine, dest: Place, via: List<Place>) {
         if (applying) return
-        current = dest to via
-        for (e in others(from)) apply { e.followRoute(dest, via) }
+        val stops = via.toList()
+        if (isCurrent(dest, stops)) return
+        current = dest to stops
+        for (e in others(from)) apply { e.followRoute(dest, stops) }
     }
 
     /** True when some engine still connected is guiding (so the background GPS service must stay on). */

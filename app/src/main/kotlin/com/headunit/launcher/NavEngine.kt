@@ -1740,6 +1740,17 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         startRoute(d, departMin, true, startNow = route != null && !previewing)
     }
 
+    /** Phone passenger editor: apply only to the same live car trip and keep guidance if planning fails. */
+    fun updatePassengerStops(expectedDest: Place, expectedStops: List<Place>, stops: List<Place>, result: (Boolean) -> Unit) {
+        if (!RouteSync.isConnectedCar(this) || !driving() || busy || simMode != 0 ||
+            dest != expectedDest || via != expectedStops || !PassengerStopPolicy.valid(expectedDest, stops)) {
+            result(false); return
+        }
+        if (stops == via) { result(true); return }
+        startRoute(expectedDest, departMin, keepVia = true, startNow = true,
+            replacementStops = stops.toList(), onResult = result)
+    }
+
     /** Route settings (avoid motorways, tolls...) changed: work the route out again with them, if there is one. */
     fun rerouteForSettings() {
         val d = dest ?: return
@@ -2858,9 +2869,24 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         return if (Geo.dist(p, to.pos) < 150.0) p else to.pos
     }
 
-    fun startRoute(to: Place, departInMin: Int = 0, keepVia: Boolean = false, startNow: Boolean = false, preferVia: String = "", fromTrack: Boolean = false) {
+    private var routePlanRevision = 0L
+
+    fun startRoute(to: Place, departInMin: Int = 0, keepVia: Boolean = false, startNow: Boolean = false, preferVia: String = "", fromTrack: Boolean = false,
+                   replacementStops: List<Place>? = null, fromSync: Boolean = false, onResult: ((Boolean) -> Unit)? = null) {
+        val originalDest = dest
+        val originalStops = via.toList()
+        val passengerEdit = replacementStops != null && !fromSync
+        // Explicit replacement stops are a draft until we have a valid route. Never overwrite the active trip on a failed request.
+        val requestedStops = replacementStops?.toList()
+        var requestRevision = routePlanRevision
+        fun stillCurrent(): Boolean = when {
+            requestRevision != routePlanRevision -> false
+            fromSync -> requestedStops != null && RouteSync.isCurrent(to, requestedStops)
+            passengerEdit -> RouteSync.isConnectedCar(this) && driving() && dest == originalDest && via == originalStops
+            else -> true
+        }
         // a GPX track picked from the search (on the car screen, say): drive it rather than to its start
-        if (to.web.startsWith("gpx:")) { driveTrack(to.web.removePrefix("gpx:")); return }
+        if (to.web.startsWith("gpx:")) { if (replacementStops == null) driveTrack(to.web.removePrefix("gpx:")); onResult?.invoke(false); return }
         // Changing stops during a live trip keeps its completed share; a genuinely new destination starts at zero.
         val progressBase = if (startNow && route != null && !previewing) routeFrac else 0f
         // (a new destination ends driving a GPX track; re-planning the same trip keeps it)
@@ -2868,11 +2894,14 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         syncRoutePrefs(fix?.pos ?: map.center(), to.pos)
         resume = null
         if (!keepVia) via = emptyList()
-        if (!hasOnline && !OfflineRouter.installed(ctx)) { toast(L.t("To plan routes, add a free TomTom key or Mapbox token in Settings > Keys & accounts, or download the offline pack"), 7000); return }
-        val from = fix?.pos ?: map.center() ?: return
+        if (!hasOnline && !OfflineRouter.installed(ctx)) { toast(L.t("To plan routes, add a free TomTom key or Mapbox token in Settings > Keys & accounts, or download the offline pack"), 7000); onResult?.invoke(false); return }
+        val from = fix?.pos ?: map.center() ?: run { onResult?.invoke(false); return }
+        val requestedVia = requestedStops?.let { stops -> stops.map { it.pos } + trackVia.drop(trackPassed.coerceAtMost(trackVia.size)) }
         if (fix == null) toast(L.t("No GPS fix yet: routing from the map centre. Use the demo drive to simulate."), 5000)
+        requestRevision = ++routePlanRevision
         busy = true
         scope.launch {
+            var committed = false
             try {
                 val departMs = if (departInMin > 0) System.currentTimeMillis() + departInMin * 60_000L else 0L
                 var usedOffline = false
@@ -2882,10 +2911,10 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     val haveOffline = OfflineRouter.installed(ctx)
                     // the free version on Play plans routes from the downloaded country pack (no route service): say what's needed
                     if (Plus.free && !haveOffline) throw IllegalStateException(L.t("download your country in Settings › Offline maps first (the free version plans routes from it), or get NexDrive Plus"))
-                    if (haveOffline && (!hasOnline || !online())) { usedOffline = true; offlineRoutes(from, target, routeVia()) }
-                    else try { netRoutes(from, target, true, departMs, routeVia(), askBoth = true, simple = true) }
+                    if (haveOffline && (!hasOnline || !online())) { usedOffline = true; offlineRoutes(from, target, requestedVia ?: routeVia()) }
+                    else try { netRoutes(from, target, true, departMs, requestedVia ?: routeVia(), askBoth = true, simple = true) }
                     catch (e: Exception) {
-                        if (haveOffline && NavigationFallbackPolicy.shouldUseOffline(e)) { usedOffline = true; offlineRoutes(from, target, routeVia()) } else throw e
+                        if (haveOffline && NavigationFallbackPolicy.shouldUseOffline(e)) { usedOffline = true; offlineRoutes(from, target, requestedVia ?: routeVia()) } else throw e
                     }
                 }
                 if (rs.isEmpty()) throw IllegalStateException("No route found")
@@ -2895,6 +2924,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     else withContext(Dispatchers.IO) { myRoutesFor(from, target, departMs) }
                 val rsAll = if (mineRs.isEmpty()) rs else mineRs + rs.take(if (mineRs.size >= 2) 1 else 2)
                 rs = rsAll
+                if (!stillCurrent()) return@launch
+                if (passengerEdit && usedOffline && OfflineRouter.endsShort) throw IllegalStateException("The offline map does not cover the updated trip")
+                if (requestedStops != null) via = requestedStops
                 shortRoute = usedOffline && OfflineRouter.endsShort
                 if (shortRoute) toast(L.t("Your downloaded map ends before {0}: the route goes to the edge of it for now, and the rest is planned as soon as there's signal", to.name), 8000)
                 else if (usedOffline && !Plus.free) toast(L.t("Offline route: no traffic or live data"), 4000)
@@ -2928,8 +2960,16 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 drawRoutes()
                 following = false
                 previewing = true
+                // A stop change must not flash the route-choice screen or zoom out on the car while driving.
+                if (startNow && requestedStops != null) {
+                    waitingFor = null; waitJob?.cancel()
+                    beginNavigation(publishSync = !fromSync)
+                    committed = true
+                    return@launch
+                }
                 val allPts = rs.take(3).flatMap { r -> r.pts.filterIndexed { i, _ -> i % 8 == 0 } + r.pts.last() }
                 delay(350)
+                if (!stillCurrent()) return@launch
                 // a short fly-through along the new route first (not when stops change mid-drive)
                 // (on long routes the fly-through has to load map tiles all along the way, which made the start of a trip stutter;
                 // those go straight to the overview)
@@ -2940,8 +2980,14 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 waitingFor = null; waitJob?.cancel()
                 // changing stops while already driving carries straight on, without the route options in between
                 // (and Settings › My routes › Start on it: straight onto your own route)
-                if (startNow || (mineRs.isNotEmpty() && myMode == "start")) beginNavigation()
+                if (startNow || (mineRs.isNotEmpty() && myMode == "start")) beginNavigation(publishSync = !fromSync)
+                committed = true
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (requestedStops != null || requestRevision != routePlanRevision) {
+                    // Do not schedule an old draft to start later; the active route is still authoritative.
+                    return@launch
+                }
                 val m = e.message ?: ""
                 if (m.contains("signal")) {
                     // the phone says it's connected, but the route services couldn't be reached (a weak signal out in the country,
@@ -2951,7 +2997,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                         else L.t("No signal: this route will start by itself as soon as there is a connection"), 6000)
                     if (waitingFor !== to) waitForSignal(to, departInMin, keepVia)
                 } else toast(L.t("Route failed: {0}", m), 6000)
-            } finally { busy = false }
+            } finally { if (requestRevision == routePlanRevision) busy = false; onResult?.invoke(committed) }
         }
     }
 
@@ -2985,7 +3031,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** The route's own time when this trip set off (offline routes), so the real time can be learnt on arrival; 0: not learnt. */
     private var tripBase = 0.0
 
-    fun beginNavigation() {
+    fun beginNavigation(publishSync: Boolean = true) {
         if (!previewing) return
         map.stopFly()
         previewing = false
@@ -2993,7 +3039,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         tripFrom = fix?.pos
         tripBase = route?.baseTime ?: 0.0
         // the other screen (phone or car) follows onto the same trip
-        dest?.let { d -> try { RouteSync.started(this, d, via) } catch (e: Exception) { } }
+        if (publishSync) dest?.let { d -> try { RouteSync.started(this, d, via) } catch (e: Exception) { } }
         said.clear(); lastIdx = 0; zoomOffset = 0.0
         navStartMs = System.currentTimeMillis(); navStartDist = tripDist
         try { startDriven() } catch (e: Exception) { }
@@ -3262,6 +3308,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     fun endRoute() {
+        routePlanRevision++
+        busy = false
         // (what ended a trip under way, for the problem report: a route that ends by itself, as on carlb051's Home button, #226)
         if (route != null && !previewing) try { RouteEnds.note(ctx, if (isCar) "car" else "phone", dest?.let { d ->
             // (which kind of place only: the report never carries places)
@@ -3775,7 +3823,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     // ---- nearby fuel / charging / parking ----
-    fun clearNearby() { nearby = emptyList(); nearbyKind = null; nearbyBusy = false; stopMode = false }
+    private var nearbyRequest = 0L
+    fun clearNearby() { nearbyRequest++; nearby = emptyList(); nearbyKind = null; nearbyBusy = false; stopMode = false }
 
     private fun distToRoute(r: Route, p: LL): Double {
         var best = 1e9
@@ -3795,13 +3844,16 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
      */
     fun addBestStop(kind: String) { loadNearby(kind, false, pickBest = true) }
 
-    fun loadNearby(kind: String, nearDest: Boolean, pickBest: Boolean = false) {
+    fun loadNearby(kind: String, nearDest: Boolean, pickBest: Boolean = false, routeReference: NavEngine? = null) {
+        val request = ++nearbyRequest
         if (kind == "places" || kind == "tracks" || kind.startsWith("places:") || kind.startsWith("tracks:")) { listMine(kind); return }
-        val centre = (if (nearDest) dest?.pos else null) ?: fix?.pos ?: map.center() ?: run { toast(L.t("No position yet")); return }
-        val origin = fix?.pos ?: centre
-        val rt = route
+        // Phone-only search may use the live car route, but its results stay on the phone.
+        val source = routeReference ?: this
+        val centre = (if (nearDest) source.dest?.pos else null) ?: source.fix?.pos ?: source.map.center() ?: run { toast(L.t("No position yet")); return }
+        val origin = source.fix?.pos ?: centre
+        val rt = source.route
         val alongRoute = rt != null && !nearDest && kind != "parking"
-        val progress = if (rt != null && !previewing) curProgress else 0.0
+        val progress = if (rt != null && !source.previewing) source.curProgress else 0.0
         val radius = if (nearDest) 900 else if (kind == "parking") 2000 else if (kind == "toilets" || kind == "coffee") 3000 else 6000
         val fuelType = prefs.s(PreferenceKeys.FUEL_TYPE, "E10")
         // (Fuel Finder has no E85 prices, and its station list would show every station rather than ones selling it)
@@ -3926,6 +3978,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     } else Overpass.nearby(kind, centre, radius).map { it.copy(dist = Geo.dist(origin, it.place.pos)) }
                 }
                 val list = kotlinx.coroutines.withTimeoutOrNull(30_000L) { work.await() }
+                if (request != nearbyRequest) { work.cancel(); return@launch }
                 if (list == null) { work.cancel(); toast(L.t("Search took too long. Check the signal and try again."), 4000); clearNearby(); return@launch }
                 if (pickBest) {
                     val ahead = list.filter { it.ahead || route == null }
@@ -3940,8 +3993,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 if (kind == "charging") fillChargerAvailability()
                 if (nearby.isEmpty()) toast(if (kind == "charging" && ChargeProviders.filtering(prefs)) L.t("No chargers from your chosen networks found. Change them in Settings › Fuel & charging")
                     else if (alongRoute) "Nothing found along the route ahead" else "Nothing found nearby", 3500)
-            } catch (e: Exception) { toast(searchFailText(e), 4500) }
-            finally { nearbyBusy = false }
+            } catch (e: Exception) { if (request == nearbyRequest) toast(searchFailText(e), 4500) }
+            finally { if (request == nearbyRequest) nearbyBusy = false }
         }
     }
 
@@ -6320,7 +6373,12 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (via.isNotEmpty()) {
                 val near = fix?.let { f -> Geo.dist(f.pos, via[0].pos) < 80 } == true
                 val passed = !busy && stopOffsFor(r, progress).let { o -> o.isNotEmpty() && stopNear.getOrElse(0) { 1e9 } < 400.0 && progress > o[0] + 25.0 }
-                if (near || passed) { toast(L.t("Stop reached: {0}", via[0].name), 3000); via = via.drop(1) }
+                if (near || passed) {
+                    toast(L.t("Stop reached: {0}", via[0].name), 3000)
+                    val before = via
+                    via = via.drop(1)
+                    dest?.let { RouteSync.reached(this, it, before, via) }
+                }
             }
             if (via.isEmpty()) checkParking(r, rem)
             curProgress = progress
@@ -7538,17 +7596,18 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** Joins a trip started on the other screen (the phone or the car): the same destination and stops, straight into guidance. */
     fun followRoute(to: Place, stops: List<Place>) {
         val d = dest
-        if (d != null && Geo.dist(d.pos, to.pos) < 30.0 && route != null) {
-            // already showing this route's choice (a place shared to both screens): set off with it
-            if (previewing) beginNavigation()
+        if (d != null && route != null && PassengerStopPolicy.sameTrip(d, via, to, stops)) {
+            // Same destination AND ordered stops: no recalculation is needed.
+            if (previewing) beginNavigation(publishSync = false)
             return
         }
         scope.launch {
             // a screen that has only just started may not know where it is yet: give the GPS a moment first
             var n = 0
             while (fix == null && n < 40) { delay(500); n++ }
-            via = stops
-            startRoute(to, keepVia = true, startNow = true)
+            while (busy && RouteSync.isCurrent(to, stops)) delay(200)
+            if (!RouteSync.isCurrent(to, stops)) return@launch
+            startRoute(to, keepVia = true, startNow = true, replacementStops = stops, fromSync = true)
         }
     }
 
