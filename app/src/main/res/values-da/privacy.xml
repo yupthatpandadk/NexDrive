@@ -14,4 +14,9 @@
     <string name="privacy_email">Åbn supportmail</string>
     <string name="privacy_language">Supportmail åbnes uden at sende din anmodning automatisk. Beskriv det sprog, du ønsker, i beskeden.</string>
     <string name="privacy_unavailable">Privatlivspolitikken kunne ikke indlæses. Kontakt yupthatpanda@gmail.com.</string>
+    <string name="car_location_title">Placering til navigation</string>
+    <string name="car_location_parked_notice">Se kun på telefonen, når bilen er sikkert parkeret. Præcis placering bruges til navigation med slukket skærm; ved online navigation sendes placering til korttjenester.</string>
+    <string name="car_location_denied">Brug kun telefonen, når bilen er sikkert parkeret. Navigation kræver præcis placering. Aktivér den om nødvendigt i Androids appindstillinger, mens bilen er parkeret.</string>
+    <string name="car_location_allow">Tillad placering</string>
+    <string name="car_location_ready">Placering er aktiveret. Fortsæt til kortet.</string>
 </resources>

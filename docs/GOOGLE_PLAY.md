@@ -52,7 +52,7 @@ The developer must verify the live privacy URL, applicable data handling and all
 ## 4. Android Auto quality and functional checks
 
 The Play flavor uses trusted Android Auto hosts and official navigation templates for turn steps/lane guidance, ETA, search, controls and settings, rather than the GitHub edition's custom overlay. This intentionally changes the car screen, not the phone's navigation UI. Verify on Android Auto Desktop Head Unit and real hardware:
-- First launch, explanation before location permission, decline/retry, and the safe-phone prompt when permission is missing.
+- **VI-1 (Visual information on phone):** use the Desktop Head Unit driving-restriction controls. Revoke precise location, connect Android Auto in driving mode, and verify that the location screen shows the parked-only safety message first and that tapping Allow location cannot start a phone permission activity. Switch to parked mode, tap Allow location, grant precise location, and verify that navigation becomes the root screen without restarting the car session. Repeat with denial, approximate-only permission, permanent denial, returning from Android settings, and a pending Assistant navigation intent. The microphone fallback must open host search without directing the driver to pick up the phone. Repeat in English and Danish.
 - Search, pick route, route preview, start, reroute, stop, add stop, return from settings, lane image, turn/ETA update and notification.
 - Parked/during-driving template restrictions, touch and rotary operation, night mode, narrow and wide display, cluster and phone screen safety.
 - No external package installation, donation link, sideload instructions or unapproved purchase functionality in the Play edition.

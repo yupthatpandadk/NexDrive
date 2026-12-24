@@ -17,7 +17,6 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.car.app.CarContext
-import androidx.car.app.CarToast
 import androidx.car.app.media.CarAudioRecord
 import com.headunit.launcher.L
 import com.headunit.launcher.ui.CarSearch
@@ -47,12 +46,9 @@ class CarVoice(private val carContext: CarContext, private val onNoMic: () -> Un
     fun start() {
         val app = carContext.applicationContext
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            // The microphone isn't allowed yet. It can't be asked for from here: the car library's own request is refused on
-            // newer Android ("Permission Denial ... launchDisplayId", it starts its screen on the car's display), so it's allowed
-            // in the app on the phone (Settings > Android Auto > Voice search). Until then the button opens Android Auto's
-            // search screen, which has a microphone of its own
+            // Never instruct a driver to handle the phone. The car host provides its own
+            // search/voice input, with driving restrictions enforced by Android Auto.
             Log.i(TAG, "voice: the microphone isn't allowed, opening Android Auto's search")
-            try { CarToast.makeText(carContext, L.t("To listen straight away, allow the microphone in NexDrive on your phone: Settings › Android Auto"), CarToast.LENGTH_LONG).show() } catch (e: Exception) { }
             onNoMic()
             return
         }

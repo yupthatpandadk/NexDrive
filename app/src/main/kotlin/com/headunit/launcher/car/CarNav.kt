@@ -131,6 +131,8 @@ class CarNavSession : Session() {
      */
     private fun takeNav(i: Intent?) {
         if (i == null || i.action != CarContext.ACTION_NAVIGATE) return
+        // A navigate intent can arrive while the parked-only location screen is open.
+        if (!::holder.isInitialized) { pendingNav = i; return }
         val e = holder.engine
         if (e == null) { pendingNav = i; return }
         val raw = i.dataString ?: return
@@ -248,14 +250,18 @@ class CarNavSession : Session() {
     private lateinit var voice: CarVoice
 
     override fun onCreateScreen(intent: Intent): Screen {
-        if (BuildConfig.STORE == "play" && androidx.core.content.ContextCompat.checkSelfPermission(carContext, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            return object : Screen(carContext) {
-                override fun onGetTemplate(): Template = androidx.car.app.model.MessageTemplate.Builder(
-                    "Location access is needed for navigation. Open NexDrive on your phone and allow location only when it is safe to do so."
-                ).setTitle(L.t("Location")).build()
-            }
-        }
         holder = CarHolder(carContext)
+        // Retain a destination sent by Android Auto until permission and the map are ready.
+        if (pendingNav == null && intent.action == CarContext.ACTION_NAVIGATE) pendingNav = intent
+        if (BuildConfig.STORE == "play" && !CarLocationPermissionScreen.hasPreciseLocation(carContext)) {
+            return CarLocationPermissionScreen(carContext) { createMapScreen() }
+        }
+        return createMapScreen()
+    }
+
+    private fun createMapScreen(): Screen {
+        // Permission recovery must not create another surface, engine or session observer.
+        mapScreen?.let { return it }
         val screen = MapScreen(carContext, holder)
         mapScreen = screen
         surface = CarSurface(carContext) { map -> startEngine(map) }
@@ -315,7 +321,6 @@ class CarNavSession : Session() {
         })
         try { carContext.applicationContext.registerComponentCallbacks(phoneThemeWatch) } catch (e: Exception) { }
         sunHandler.postDelayed(sunTick, 60_000L)
-        pendingNav = intent
         return screen
     }
 
@@ -412,7 +417,7 @@ class CarNavSession : Session() {
 
     override fun onCarConfigurationChanged(newConfiguration: Configuration) {
         // day / night on the car screen follows the car (its headlights or its own setting), unless set otherwise on the car
-        applyTheme()
+        if (::holder.isInitialized && ::surface.isInitialized) applyTheme()
     }
 }
 

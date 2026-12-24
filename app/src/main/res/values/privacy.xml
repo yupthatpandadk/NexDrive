@@ -14,4 +14,9 @@
     <string name="privacy_email">Open support email</string>
     <string name="privacy_language">Support email opens without automatically sending your request. Explain the language you would like in your message.</string>
     <string name="privacy_unavailable">Privacy policy could not be loaded. Contact yupthatpanda@gmail.com.</string>
+    <string name="car_location_title">Location for navigation</string>
+    <string name="car_location_parked_notice">Only look at your phone when safely parked. Precise location guides you even with the phone screen off; online navigation sends location to map providers.</string>
+    <string name="car_location_denied">Only use your phone when safely parked. Navigation needs precise location. If necessary, enable it in Android app settings while parked.</string>
+    <string name="car_location_allow">Allow location</string>
+    <string name="car_location_ready">Location is enabled. Continue to the map.</string>
 </resources>
