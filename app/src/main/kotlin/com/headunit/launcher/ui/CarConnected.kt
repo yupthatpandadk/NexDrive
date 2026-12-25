@@ -58,12 +58,13 @@ internal fun CarConnectedScreen(engine: NavEngine, onShowMap: () -> Unit, onSett
     var editing by remember(car) { mutableStateOf(false) }
     var consent by remember(car) { mutableStateOf(false) }
 
-    // Both editions: the passenger confirms first, each time. On Play this editor is the only phone control open while connected.
-    if (editing && car != null && car.driving()) {
+    // Not on Play: Google requires phone interaction to be off in driving mode (Auto App Quality, "Visual info on phone"),
+    // and a passenger confirmation doesn't meet that. Stops are added on the car screen there.
+    if (!play && editing && car != null && car.driving()) {
         PassengerStopsScreen(engine, car, onClose = { editing = false })
         return
     }
-    if (consent && car != null && car.driving()) {
+    if (!play && consent && car != null && car.driving()) {
         AlertDialog(
             onDismissRequest = { consent = false },
             title = { Text(L.t("Passenger route editor")) },
@@ -97,7 +98,7 @@ internal fun CarConnectedScreen(engine: NavEngine, onShowMap: () -> Unit, onSett
                     color = c.sub, fontSize = 15.sp, textAlign = TextAlign.Center)
             }
             if (play && guiding && e != null) Text(androidx.compose.ui.res.stringResource(com.headunit.launcher.R.string.car_phone_locked), color = c.sub, fontSize = 15.sp, textAlign = TextAlign.Center)
-            if (car != null && car.driving()) {
+            if (!play && car != null && car.driving()) {
                 ImmPill(L.t("Passenger route editor"), { consent = true }, icon = Icons.Rounded.AddLocationAlt, filled = true)
             }
             if (!play) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
