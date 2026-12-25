@@ -21,11 +21,11 @@ object CarCardLog {
             val t = java.text.SimpleDateFormat("dd MMM HH:mm:ss", java.util.Locale.UK).format(java.util.Date())
             val what = when { CarSearch.listening -> "listening"; CarSearch.query.isNotBlank() -> "with a search"; else -> "empty" }
             val sp = ctx.getSharedPreferences("diag", Context.MODE_PRIVATE)
-            val old = if (com.headunit.launcher.DataRetention.keep(sp.getLong(KEY + "_at", 0L))) sp.getString(KEY, "").orEmpty().lines().filter { it.isNotBlank() } else emptyList()
-            sp.edit().putString(KEY, (old + "$t · $what · $frames").takeLast(5).joinToString("\n")).putLong(KEY + "_at", System.currentTimeMillis()).apply()
+            val old = com.headunit.launcher.DataRetention.diagnosticLines(sp.getString(KEY, "").orEmpty())
+            sp.edit().putString(KEY, (old + "${System.currentTimeMillis()}\t$t · $what · $frames").takeLast(5).joinToString("\n")).putLong(KEY + "_at", System.currentTimeMillis()).apply()
         } catch (e: Exception) { }
     }
 
     fun text(ctx: Context): String =
-        ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).getString(KEY, "").orEmpty().lines().filter { it.isNotBlank() }.joinToString("\n").let { if (it.isBlank()) "" else it + "\n" }
+        com.headunit.launcher.DataRetention.diagnosticLines(ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).getString(KEY, "").orEmpty()).joinToString("\n") { it.substringAfter('\t') }.let { if (it.isBlank()) "" else it + "\n" }
 }

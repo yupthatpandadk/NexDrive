@@ -14,11 +14,11 @@ object SoundLog {
         try {
             val t = java.text.SimpleDateFormat("dd MMM HH:mm:ss", java.util.Locale.UK).format(java.util.Date())
             val sp = ctx.getSharedPreferences("diag", Context.MODE_PRIVATE)
-            val old = if (DataRetention.keep(sp.getLong(KEY + "_at", 0L))) sp.getString(KEY, "").orEmpty().lines().filter { it.isNotBlank() } else emptyList()
-            sp.edit().putString(KEY, (old + "$t · $what").takeLast(8).joinToString("\n")).putLong(KEY + "_at", System.currentTimeMillis()).apply()
+            val old = com.headunit.launcher.DataRetention.diagnosticLines(sp.getString(KEY, "").orEmpty())
+            sp.edit().putString(KEY, (old + "${System.currentTimeMillis()}\t$t · $what").takeLast(8).joinToString("\n")).putLong(KEY + "_at", System.currentTimeMillis()).apply()
         } catch (e: Throwable) { }
     }
 
     fun text(ctx: Context): String =
-        ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).getString(KEY, "").orEmpty().lines().filter { it.isNotBlank() }.joinToString("\n") + "\n"
+        com.headunit.launcher.DataRetention.diagnosticLines(ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).getString(KEY, "").orEmpty()).joinToString("\n") { it.substringAfter('\t') } + "\n"
 }

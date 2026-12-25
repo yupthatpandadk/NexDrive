@@ -52,11 +52,15 @@ object DataRetention {
             val old = prefs.s(key, "")
             if (old.isNotBlank()) {
                 prefs.put(key, old.split(';').filter {
-                    keep(it.split(',').getOrNull(timeIndex)?.toLongOrNull() ?: 0L, now)
+                    val at = it.split(',').getOrNull(timeIndex)?.toLongOrNull() ?: 0L
+                    keep(at, now) && now - at < 4 * 3_600_000L
                 }.joinToString(";"))
             }
         }
     }
+
+    fun diagnosticLines(raw: String, now: Long = System.currentTimeMillis()): List<String> =
+        raw.lines().filter { keep(it.substringBefore('\t').toLongOrNull() ?: 0L, now) && '\t' in it }
 
     fun prune(ctx: Context, prefs: Prefs, now: Long = System.currentTimeMillis()) {
         prunePrefs(prefs, now)
@@ -68,7 +72,8 @@ object DataRetention {
         val diag = ctx.getSharedPreferences("diag", Context.MODE_PRIVATE)
         val edit = diag.edit()
         for (key in listOf("sound_log", "car_card_closes")) {
-            if (!keep(diag.getLong(key + "_at", 0L), now)) edit.remove(key).remove(key + "_at")
+            val kept = diagnosticLines(diag.getString(key, "").orEmpty(), now)
+            if (kept.isEmpty()) edit.remove(key).remove(key + "_at") else edit.putString(key, kept.joinToString("\n"))
         }
         edit.apply()
     }

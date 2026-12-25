@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** A route is being followed (not just previewed) or the demo drive is on, so guidance should carry on when another app is in front. */
-    private fun guiding() = (engine.route != null && !engine.previewing) || (BuildConfig.STORE != "play" && engine.simMode != 0)
+    private fun guiding() = (engine.route != null && !engine.previewing && (BuildConfig.STORE != "play" || engine.simMode == 0)) || (BuildConfig.STORE != "play" && engine.simMode != 0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -152,16 +152,24 @@ class MainActivity : ComponentActivity() {
                 }
         }
 
-        if (savedInstanceState == null) handleShared(intent)
-
         if (BuildConfig.STORE == "play") {
+            var initialLinkPending = savedInstanceState == null
             // Wait for the official host-connection state, including when the car has no engine yet.
             androidx.car.app.connection.CarConnection(this).type.observe(this) { type ->
                 RouteSync.projectionActive = type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_PROJECTION
-                if (RouteSync.phoneRestricted) PlayPrivacy.dismissDisclosure()
-                else if (type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_NOT_CONNECTED) requestInitialPermissions()
+                if (RouteSync.phoneRestricted) {
+                    PlayPrivacy.dismissDisclosure()
+                    if (!hasLocation()) initialPermissionsRequested = false
+                    initialLinkPending = false
+                } else if (type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_NOT_CONNECTED) {
+                    requestInitialPermissions()
+                    if (initialLinkPending) { initialLinkPending = false; handleShared(intent) }
+                }
             }
-        } else requestInitialPermissions()
+        } else {
+            if (savedInstanceState == null) handleShared(intent)
+            requestInitialPermissions()
+        }
     }
 
     private fun requestInitialPermissions() {

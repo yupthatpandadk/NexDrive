@@ -403,7 +403,7 @@ class CarNavSession : Session() {
             } catch (e: Exception) { }
         }
         applyTheme()
-        try { engine.startLocation() } catch (e: Exception) { }
+        if (BuildConfig.STORE != "play" || engine.appVisible || engine.driving()) try { engine.startLocation() } catch (e: Exception) { }
         // Prefer the head unit's GPS when its Android Auto host supports Car App API 3.
         // NavEngine keeps the phone LocationManager feed as an automatic fallback.
         try {
@@ -1719,7 +1719,7 @@ class CarSettingsScreen(carContext: CarContext, private val holder: CarHolder, p
         val reroute: (Boolean) -> Unit = { holder.engine?.rerouteForSettings() }
         rows += toggleRow("Avoid motorways", "avoid_motorway", false, null, reroute)
         rows += toggleRow("Avoid toll roads", "avoid_toll", false, null, reroute)
-        rows += toggleRow("Speed cameras", "cameras", true, "Show and warn")
+        if (BuildConfig.STORE != "play") rows += toggleRow("Speed cameras", "cameras", true, "Show and warn")
         rows += toggleRow("Traffic lights", "signals", true, "On your route") { on -> try { holder.map?.signalsEnabled(on) } catch (x: Exception) { } }
         rows += toggleRow("Avoid ferries", "avoid_ferry", false, null, reroute)
         // Android Auto's templated UI does not expose a native continuous slider here,
