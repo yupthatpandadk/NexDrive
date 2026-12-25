@@ -33,4 +33,23 @@ class ExternalLinksTest {
         assertEquals(51.5007, t.pos!!.lat, 1e-6)
         assertEquals("Big Ben", t.name)
     }
+
+    @Test fun sharedGoogleMapsWebLinkStillImportsDestination() {
+        val t = ExternalLinks.parse("https://www.google.com/maps/search/?api=1&query=56.4600,10.0370")
+        assertNotNull(t)
+        assertEquals(56.4600, t!!.pos!!.lat, 1e-6)
+        assertEquals(10.0370, t.pos!!.lon, 1e-6)
+    }
+
+    @Test fun sharedGoogleMapsPlaceTextStillImportsDestination() {
+        val t = ExternalLinks.parse("Randers Station\nhttps://maps.google.com/?q=Randers+Station")
+        assertNotNull(t)
+        assertEquals("Randers Station", t!!.query)
+    }
+
+    @Test fun googleNavigationSchemeStillImportsDestination() {
+        val t = ExternalLinks.parse("google.navigation:q=Randers+Station")
+        assertNotNull(t)
+        assertEquals("Randers Station", t!!.query)
+    }
 }

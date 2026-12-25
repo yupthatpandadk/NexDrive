@@ -60,41 +60,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- destinations shared from other apps: geo: and navigation links, Google Maps links and shared text -->
+            <!-- Standard location links and Assistant navigation intents. One filter per URI scheme.
+                 Both optional HTTPS map links and plain text can still be imported via ACTION_SEND. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="geo" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="google.navigation" />
-            </intent-filter>
-            <!-- "navigate to ..." and "add a stop at ..." from Gemini / Google Assistant on the phone -->
-            <intent-filter>
                 <action android:name="android.intent.action.NAVIGATE" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="geo" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" />
-                <data android:host="maps.google.com" />
-                <data android:host="maps.google.co.uk" />
-                <data android:host="maps.app.goo.gl" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" />
-                <data android:host="www.google.com" />
-                <data android:host="www.google.co.uk" />
-                <data android:pathPrefix="/maps" />
+                <data android:scheme="google.navigation" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

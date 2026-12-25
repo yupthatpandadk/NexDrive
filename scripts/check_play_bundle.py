@@ -24,6 +24,39 @@ for forbidden in (
     assert forbidden not in permissions, f"Unexpected Play permission: {forbidden}"
 assert root.find("application").get(ns + "debuggable") != "true", "Debuggable release"
 
+# Do not claim web domains we do not control. Android's system Share UI still delivers Maps URLs.
+app = root.find("application")
+main = next(a for a in app.findall("activity")
+            if a.get(ns + "name", "").endswith(".MainActivity"))
+def values(f, child, attr="name"):
+    return {element.get(ns + attr) for element in f.findall(child)}
+
+for component in list(app.findall("activity")) + list(app.findall("activity-alias")):
+    for f in component.findall("intent-filter"):
+        assert not (values(f, "data", "scheme") & {"http", "https"}), (
+            "Unverified web links are not allowed in the Play edition")
+
+filters = main.findall("intent-filter")
+for scheme in ("geo", "google.navigation"):
+    hits = [f for f in filters if scheme in values(f, "data", "scheme")]
+    assert len(hits) == 1, f"Expected exactly one {scheme} filter on MainActivity"
+    actions = values(hits[0], "action")
+    categories = values(hits[0], "category")
+    assert "android.intent.action.VIEW" in actions, f"Missing VIEW action for {scheme}"
+    assert {"android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"} <= categories, (
+        f"Missing link categories for {scheme}")
+    if scheme == "geo":
+        assert "android.intent.action.NAVIGATE" in actions, "Missing phone Assistant navigation action"
+
+assert any("android.intent.action.SEND" in values(f, "action") and
+           "text/plain" in values(f, "data", "mimeType") for f in filters), "Missing share target"
+
+car = next(s for s in app.findall("service") if s.get(ns + "name", "").endswith(".car.CarNavService"))
+assert any("androidx.car.app.action.NAVIGATE" in values(f, "action") and
+           "geo" in values(f, "data", "scheme") for f in car.findall("intent-filter")), (
+    "Missing Android Auto navigation intent")
+
+
 with zipfile.ZipFile(aab) as bundle, tempfile.TemporaryDirectory() as tmp:
     libs = [n for n in bundle.namelist() if re.search(r"/lib/(arm64-v8a|x86_64)/[^/]+\.so$", n)]
     assert any("/lib/arm64-v8a/" in n for n in libs), "No 64-bit ARM libraries in bundle"
