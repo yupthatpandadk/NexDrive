@@ -1752,7 +1752,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     /** Phone passenger editor: apply only to the same live car trip and keep guidance if planning fails. */
     fun updatePassengerStops(expectedDest: Place, expectedStops: List<Place>, stops: List<Place>, result: (Boolean) -> Unit) {
-        if (BuildConfig.STORE == "play" || !RouteSync.isConnectedCar(this) || !driving() || busy || simMode != 0 ||
+        if (!RouteSync.isConnectedCar(this) || !driving() || busy || simMode != 0 ||
             dest != expectedDest || via != expectedStops || !PassengerStopPolicy.valid(expectedDest, stops)) {
             result(false); return
         }
