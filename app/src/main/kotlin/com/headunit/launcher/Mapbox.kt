@@ -921,6 +921,12 @@ object MapboxRest {
         val geo = SearchJob(9000L) {
             JSONObject(get("$API/search/geocode/v6/forward?q=$qq&limit=8&autocomplete=true&types=address,street,postcode,place,locality,neighborhood,district&language=$lang$prox$ctry&access_token=$t", 8000, 9000)).optJSONArray("features")
         }
+        // The searches above favour what's near you, and give only a few results: streets and shops nearby (Randersvej, Randersgade)
+        // could fill them all, and the town of Randers was never in the list to be put first. Towns are asked for on their own too,
+        // without your position, so nothing nearby can crowd them out
+        val towns = if (near != null && SearchRanking.couldBeLocality(q)) SearchJob(9000L) {
+            JSONObject(get("$API/search/geocode/v6/forward?q=$qq&limit=5&autocomplete=true&types=place,locality&language=$lang$ctry&access_token=$t", 8000, 9000)).optJSONArray("features")
+        } else null
         val pc = if (ukish && (UK_FULL.containsMatchIn(q.trim()) || UK_OUT.matches(q.trim()))) SearchJob(9000L) { ukPostcode(q) } else null
         // Photon (OpenStreetMap, free): good with half-typed addresses and house numbers near you
         // (Photon only: Nominatim's rules don't allow it as an extra on every search)
@@ -936,6 +942,9 @@ object MapboxRest {
         val addressy = pcPlace != null || q.trim().firstOrNull()?.isDigit() == true
         if (pcPlace != null) out += pcPlace
         if (addressy) { add(geoArr); osmList?.forEach { addOne(it) }; add(boxArr) } else { add(boxArr); add(geoArr); osmList?.forEach { addOne(it) } }
+        towns?.join()?.let { arr ->
+            for (i in 0 until arr.length()) feature(arr.optJSONObject(i) ?: continue, q)?.takeIf { SearchRanking.isNamedTown(q, it) }?.let { addOne(it) }
+        }
         // both Mapbox searches failed (a refused token, a limit): say so, rather than "no matches"
         if (out.isEmpty() && boxArr == null && geoArr == null) (box.error ?: geo.error)?.let { if (it.message?.contains("(40") == true || it.message?.contains("limit") == true) throw it }
         if (out.size < 5 && osmList == null) try {

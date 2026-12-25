@@ -19,6 +19,19 @@ class SearchRankingTest {
         assertTrue(matches.indexOf(slagelseStreet) > matches.indexOf(station))
     }
 
+    @Test fun distantTownFromTownsLookupBeatsAFullPageOfNearbyStreets() {
+        val streets = (0 until 20).map { Place("Randersvej", "Slagelse $it", LL(55.40 + it * 0.01, 11.35)) }
+        val town = Place("Randers", "Danmark", randers, locality = true)
+        assertEquals(town, SearchRanking.rank("randers", ringsted, streets + town, emptyList()).first())
+    }
+
+    @Test fun townsLookupKeepsOnlyTownsThatMatchWhatWasTyped() {
+        assertTrue(SearchRanking.isNamedTown("randers", city))
+        assertTrue(SearchRanking.isNamedTown("rander", city))
+        assertFalse(SearchRanking.isNamedTown("randers", slagelseStreet))
+        assertFalse(SearchRanking.isNamedTown("randers", Place("Sanders", "", ringsted, locality = true)))
+    }
+
     @Test fun offlineOnlyUsesSameRanking() {
         assertEquals(city, SearchRanking.rank("Randers", ringsted, emptyList(), listOf(slagelseStreet, station, city)).first())
     }

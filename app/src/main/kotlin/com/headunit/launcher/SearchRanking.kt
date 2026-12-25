@@ -33,6 +33,9 @@ internal object SearchRanking {
         }
     }
 
+    /** A town from a towns-only lookup worth listing: its name is, or starts with, what was typed (not a loose or misspelt match). */
+    fun isNamedTown(query: String, place: Place): Boolean = isLocality(place) && textTier(normalized(query), place.name) < 3
+
     private const val LOCAL_RADIUS_M = 25_000.0
 
     /** Evaluate before the pack truncates its candidate list. A known target town supersedes GPS for its vicinity. */

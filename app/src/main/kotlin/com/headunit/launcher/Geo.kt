@@ -342,6 +342,15 @@ object TomTomRest {
             // both refused: said once on screen, so it isn't a silent "no matches"
             if (classicErr != null) lastSearchError = classicErr.message ?: e.message
         }
+        // 1c. a town further away can be crowded out by streets and shops of a similar name near you: towns on their own, without your position
+        if (near != null && SearchRanking.couldBeLocality(q) && out.none { it.locality && SearchRanking.exactName(q, it.name) }) try {
+            val base = if (classicErr == null) "$SEARCH/$enc.json?key=$k" else "$API/places/search/$enc.json?key=$k&apiVersion=1"
+            var url = "$base&limit=5&language=en-GB&typeahead=true&idxSet=Geo&entityTypeSet=Municipality,MunicipalitySubdivision"
+            if (cc.isNotEmpty()) url += "&countrySet=$cc"
+            val towns = ArrayList<Place>()
+            parsePlaces(JSONObject(get(url)).optJSONArray("results") ?: JSONArray(), q, towns)
+            for (p in towns) if (SearchRanking.isNamedTown(q, p) && out.none { it.locality && it.name == p.name && Geo.dist(it.pos, p.pos) < 1500 }) out += p
+        } catch (e: Exception) { }
         // 2. Orbis geocoder
         if (out.size < 4) try {
             var url = "$API/places/geocode/$enc.json?key=$k&apiVersion=1&limit=8"
