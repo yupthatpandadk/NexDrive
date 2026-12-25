@@ -37,15 +37,16 @@ internal fun parkedResult(ctx: CarContext, ok: Boolean) {
     } catch (_: Exception) { }
 }
 
-internal fun commitParkedStop(ctx: CarContext, e: NavEngine, place: Place, result: (Boolean) -> Unit) {
+internal fun commitCarStop(ctx: CarContext, e: NavEngine, place: Place, next: Boolean = false, result: (Boolean) -> Unit) {
     val dest = e.dest
-    if (dest == null || e.route == null) {
+    if (dest == null || e.route == null || (next && !e.driving())) {
         parkedResult(ctx, false)
         result(false)
         return
     }
     val current = e.via.toList()
-    e.updateParkedCarStops(dest, current, current + place) { ok ->
+    val stops = if (next) listOf(place) + current else current + place
+    e.updateCarTemplateStops(dest, current, stops) { ok ->
         parkedResult(ctx, ok)
         result(ok)
     }
@@ -134,7 +135,7 @@ private class ParkedStopOptions(ctx: CarContext, private val engine: NavEngine, 
     private fun apply(stops: List<Place>) {
         if (applying) return
         applying = true
-        engine.updateParkedCarStops(dest, original, stops) { ok ->
+        engine.updateCarTemplateStops(dest, original, stops) { ok ->
             applying = false
             parkedResult(carContext, ok)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -188,7 +189,7 @@ internal class SharedDestinationScreen(ctx: CarContext, private val holder: CarH
         val query = t.query?.trim().orEmpty()
         if (coords != null && coords.lat in -90.0..90.0 && coords.lon in -180.0..180.0) {
             val p = Place(t.name.take(120).ifBlank { L.t("Destination") }, L.t("Shared from another app"), coords)
-            if (asStop) commitParkedStop(carContext, e, p) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() else invalidate() }
+            if (asStop) commitCarStop(carContext, e, p) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() else invalidate() }
             else { e.startRoute(p); screenManager.popToRoot() }
         } else if (query.isNotBlank()) {
             screenManager.pop()

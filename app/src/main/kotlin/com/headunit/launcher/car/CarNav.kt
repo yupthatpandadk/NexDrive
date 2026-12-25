@@ -919,8 +919,9 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
                 strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_close)).setOnClickListener { e?.dismissFaster(); invalidate() }.build())
             } else {
                 strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_report)).setOnClickListener { screenManager.push(ReportScreen(carContext, holder)) }.build())
-                val soundIcon = when (e?.soundMode ?: 0) { 0 -> R.drawable.ic_car_sound_on; 1 -> R.drawable.ic_car_sound_alerts; else -> R.drawable.ic_car_sound_off }
-                strip.addAction(received ?: Action.Builder().setIcon(icon(soundIcon)).setOnClickListener { e?.cycleSound(); invalidate() }.build())
+                // The native search shortcut opens simple driving-safe stop categories. Voice settings remain in Settings.
+                strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_search))
+                    .setOnClickListener { screenManager.push(DrivingStopsScreen(carContext, holder)) }.build())
             }
             strip.addAction(settings)
         } else {
@@ -1228,7 +1229,8 @@ private fun logoIcon(p: Place): CarIcon? = Logos.cached(Logos.domainFor(p))?.let
  * "See all locations" on the car: the branches as a list, quickest first (drive time and distance), and on the map. Picking one
  * goes there; Back closes it. Waits for the look-up with the list's loading spinner.
  */
-private class CarChainScreen(ctx: CarContext, private val holder: CarHolder, private val parkedOnly: Boolean = false, private val addAsStop: Boolean = false) : Screen(ctx) {
+private class CarChainScreen(ctx: CarContext, private val holder: CarHolder, private val parkedOnly: Boolean = false, private val addAsStop: Boolean = false,
+    private val expectedStopDestination: Place? = if (addAsStop) holder.engine?.dest else null) : Screen(ctx) {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val poll = object : Runnable { override fun run() { invalidate(); val e = holder.engine; if (e != null && e.chain == null && e.chainBusy) handler.postDelayed(this, 500) } }
     init {
@@ -1263,8 +1265,9 @@ private class CarChainScreen(ctx: CarContext, private val holder: CarHolder, pri
                     .addText(L.t("+{0} min", Math.max(1, Math.round(s.detour / 60.0).toInt())) + " · " + L.t("{0} ahead", Geo.fmtDist(s.ahead, e.imperial)) + pr)
                     .setImage(logoIcon(s.place) ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFFEA4335.toInt()))
                 r.setOnClickListener(parkedClick(parkedOnly) {
-                    if (parkedOnly) {
-                        if (addAsStop) commitParkedStop(carContext, e, s.place) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+                    if (BuildConfig.STORE == "play" && (parkedOnly || addAsStop)) {
+                        if (addAsStop && e.dest != expectedStopDestination) parkedResult(carContext, false)
+                        else if (addAsStop) commitCarStop(carContext, e, s.place, next = !parkedOnly) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
                         else { e.closeChain(); e.startRoute(s.place); screenManager.popToRoot() }
                     } else { e.chainAddStop(s); screenManager.popToRoot() }
                 })
@@ -1277,7 +1280,8 @@ private class CarChainScreen(ctx: CarContext, private val holder: CarHolder, pri
             val r = Row.Builder().setTitle(road).addText(time + Geo.fmtDist(if (s.road >= 0) s.road else s.dist, e.imperial) + (parts.getOrNull(1)?.let { " · $it" } ?: ""))
                 .setImage(logoIcon(s.place) ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFFEA4335.toInt()))
             r.setOnClickListener(parkedClick(parkedOnly) {
-                if (parkedOnly && addAsStop) commitParkedStop(carContext, e, s.place) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+                if (BuildConfig.STORE == "play" && addAsStop && e.dest != expectedStopDestination) parkedResult(carContext, false)
+                else if (BuildConfig.STORE == "play" && addAsStop) commitCarStop(carContext, e, s.place, next = !parkedOnly) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
                 else { e.chainGo(s); screenManager.popToRoot() }
             })
             list.addItem(r.build())
@@ -1457,13 +1461,14 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
      *  Go here instead); otherwise the route to it starts, as with no route. */
     private val mode: String = "",
     private val parkedOnly: Boolean = false) : Screen(carContext) {
+    private val expectedStopDestination = if (mode == "stop") holder.engine?.dest else null
     private fun selectPlace(e: NavEngine?, p: Place) {
-        if (parkedOnly && mode == "stop") {
-            if (e == null || e.route == null || e.dest == null) {
+        if (BuildConfig.STORE == "play" && mode == "stop") {
+            if (e == null || e.route == null || e.dest == null || e.dest != expectedStopDestination || (!parkedOnly && !e.driving())) {
                 parkedResult(carContext, false)
                 return
             }
-            commitParkedStop(carContext, e, p) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+            commitCarStop(carContext, e, p, next = !parkedOnly) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
         } else {
             go(e, p)
             screenManager.popToRoot()
@@ -1558,14 +1563,14 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
             val q = query.trim()
             list.addItem(Row.Builder().setTitle(L.t("See them along your route")).addText(L.t("On the map, with the time each adds"))
                 .setImage(rowIcon(carContext, R.drawable.ic_car_route, 0xFF4C8DFF.toInt()))
-                .setOnClickListener(parkedClick(parkedOnly) { e?.openStopSearch(q); screenManager.push(CarChainScreen(carContext, holder, parkedOnly, mode == "stop")) }).build())
+                .setOnClickListener(parkedClick(parkedOnly) { e?.openStopSearch(q); screenManager.push(CarChainScreen(carContext, holder, parkedOnly, mode == "stop", expectedStopDestination)) }).build())
         }
         if (chainN >= 2 && !onRoute) {
             val first = shown.firstOrNull { Logos.norm(it.name).startsWith(Logos.norm(query)) }
             val r = Row.Builder().setTitle(L.t("See all {0} locations", chainN)).addText(L.t(if (e?.imperial == true) "Within 10 miles" else "Within 15 km"))
                 .setImage(first?.let { logoIcon(it) } ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFF4C8DFF.toInt()))
             val q = query.trim()
-            r.setOnClickListener(parkedClick(parkedOnly) { e?.openChain(q); screenManager.push(CarChainScreen(carContext, holder, parkedOnly, mode == "stop")) })
+            r.setOnClickListener(parkedClick(parkedOnly) { e?.openChain(q); screenManager.push(CarChainScreen(carContext, holder, parkedOnly, mode == "stop", expectedStopDestination)) })
             list.addItem(r.build())
         }
         // nothing typed yet: Home, Work, saved and recent places to tap, rather than an empty screen
@@ -1621,6 +1626,7 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
 
 /** Fuel, charging, food, coffee or parking near you (or along the route): the same search as the app's chips. Tap one to go. */
 class NearbyScreen(carContext: CarContext, private val holder: CarHolder, private val kind: String, private val parkedOnly: Boolean = false, private val addAsStop: Boolean = false) : Screen(carContext) {
+    private val expectedStopDestination = if (addAsStop) holder.engine?.dest else null
     private val handler = Handler(Looper.getMainLooper())
     private var shown: List<com.headunit.launcher.Nearby>? = null
     private var busyShown = true
@@ -1677,8 +1683,9 @@ class NearbyScreen(carContext: CarContext, private val holder: CarHolder, privat
                     screenManager.push(NearbyScreen(carContext, holder, kind.substringBefore(':') + ":" + n.place.web.removePrefix("folder:"), parkedOnly, addAsStop))
                     return@action
                 }
-                if (parkedOnly && addAsStop) {
-                    commitParkedStop(carContext, en, n.place) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+                if (BuildConfig.STORE == "play" && addAsStop) {
+                    if (en.dest != expectedStopDestination || (!parkedOnly && !en.driving())) { parkedResult(carContext, false); return@action }
+                    commitCarStop(carContext, en, n.place, next = !parkedOnly) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
                 } else {
                     if (!parkedOnly && en.route != null && !en.previewing) en.addStop(n.place) else en.startRoute(n.place)
                     screenManager.popToRoot()
@@ -1687,6 +1694,57 @@ class NearbyScreen(carContext: CarContext, private val holder: CarHolder, privat
             list.addItem(r.build())
         }
         return b.setSingleList(list.build()).build()
+    }
+}
+
+/**
+ * Driving-safe, host-rendered quick stop choices. No phone UI or custom keyboard is opened.
+ * Android Auto controls list limits, touch/rotary interaction and SearchTemplate keyboard restrictions.
+ */
+internal class DrivingStopsScreen(ctx: CarContext, private val holder: CarHolder) : Screen(ctx) {
+    private var page = 0
+
+    override fun onGetTemplate(): Template {
+        val e = holder.engine
+        val title = carContext.getString(R.string.car_quick_stops)
+        val builder = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
+        if (e == null || !e.driving()) return builder.setSingleList(
+            ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.car_quick_no_route)).build()).build()
+        val rows = ArrayList<Row>()
+        val subtitle = carContext.getString(R.string.car_quick_next_stop)
+        val routeDestination = e.dest
+        val choices = listOf(
+            Triple("charging", L.t("Charging"), R.drawable.ic_car_charging),
+            Triple("fuel", L.t("Fuel"), R.drawable.ic_car_fuel),
+            Triple("food", L.t("Food"), R.drawable.ic_car_food),
+            Triple("coffee", L.t("Coffee"), R.drawable.ic_car_coffee),
+            Triple("parking", L.t("Parking"), R.drawable.ic_car_parking)
+        )
+        fun liveRoute() = holder.engine?.let { it.driving() && it.dest == routeDestination } == true
+        // Search is always in the first page. Android Auto's own voice/keyboard restrictions apply.
+        rows += Row.Builder().setTitle(L.t("Search")).addText(subtitle)
+            .setImage(rowIcon(carContext, R.drawable.ic_car_search, 0xFF4C8DFF.toInt()))
+            .setOnClickListener {
+                if (liveRoute()) screenManager.push(SearchScreen(carContext, holder, mode = "stop", keyboard = false))
+                else { parkedResult(carContext, false); invalidate() }
+            }.build()
+        for ((kind, name, icon) in choices) rows += Row.Builder().setTitle(name).addText(subtitle)
+            .setImage(rowIcon(carContext, icon, 0xFF4C8DFF.toInt()))
+            .setOnClickListener {
+                if (liveRoute()) screenManager.push(NearbyScreen(carContext, holder, kind, addAsStop = true))
+                else { parkedResult(carContext, false); invalidate() }
+            }.build()
+        val limit = try { carContext.getCarService(ConstraintManager::class.java).getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST) }
+            catch (_: Exception) { 6 }
+        val cap = limit.coerceIn(1, 12)
+        val pages = ((rows.size + cap - 1) / cap).coerceAtLeast(1)
+        page = page.coerceIn(0, pages - 1)
+        val list = ItemList.Builder()
+        rows.drop(page * cap).take(cap).forEach { list.addItem(it) }
+        if (pages > 1) builder.setActionStrip(ActionStrip.Builder().addAction(Action.Builder()
+            .setTitle(carContext.getString(R.string.car_parked_more))
+            .setOnClickListener { page = (page + 1) % pages; invalidate() }.build()).build())
+        return builder.setSingleList(list.build()).build()
     }
 }
 
@@ -1726,7 +1784,10 @@ class CarSettingsScreen(carContext: CarContext, private val holder: CarHolder, p
         // a stop on the way (searched for with the car's keyboard or voice; what's picked is added, keeping where you're going)
         if (e != null && e.driving()) rows += Row.Builder().setTitle(L.t("Add a stop"))
             .addText(if (e.via.isEmpty()) L.t("Search for a place on the way") else e.via.joinToString(" › ") { it.name })
-            .setOnClickListener { screenManager.push(SearchScreen(carContext, holder, mode = "stop")) }.build()
+            .setOnClickListener {
+                if (BuildConfig.STORE == "play") screenManager.push(DrivingStopsScreen(carContext, holder))
+                else screenManager.push(SearchScreen(carContext, holder, mode = "stop"))
+            }.build()
         // the whole route at a glance (back to following you after a while)
         if (e != null && e.route != null && !e.previewing) rows += Row.Builder().setTitle(L.t("Route overview"))
             .addText(L.t("See the whole route"))

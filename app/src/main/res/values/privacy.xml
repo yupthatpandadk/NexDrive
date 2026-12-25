@@ -46,4 +46,7 @@
     <string name="car_shared_destination">Destination from phone</string>
     <string name="car_shared_expired">No pending destination</string>
     <string name="car_shared_dismiss">Dismiss</string>
+    <string name="car_quick_stops">Add a stop</string>
+    <string name="car_quick_next_stop">Add as next stop</string>
+    <string name="car_quick_no_route">Start navigation to add stops</string>
 </resources>

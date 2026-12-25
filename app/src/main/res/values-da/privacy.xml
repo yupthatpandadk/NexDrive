@@ -46,4 +46,7 @@
     <string name="car_shared_destination">Destination fra telefon</string>
     <string name="car_shared_expired">Ingen afventende destination</string>
     <string name="car_shared_dismiss">Afvis</string>
+    <string name="car_quick_stops">Tilføj et stop</string>
+    <string name="car_quick_next_stop">Tilføj som næste stop</string>
+    <string name="car_quick_no_route">Start navigation for at tilføje stop</string>
 </resources>

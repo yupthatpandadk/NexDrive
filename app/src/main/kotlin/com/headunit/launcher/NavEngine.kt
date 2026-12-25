@@ -1761,8 +1761,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             replacementStops = stops.toList(), onResult = result)
     }
 
-    /** Invoked only by host-gated parked car template actions. Keep the existing route if the request fails. */
-    internal fun updateParkedCarStops(expectedDest: Place, expectedStops: List<Place>, stops: List<Place>, result: (Boolean) -> Unit) {
+    /** Invoked by approved car-template actions; the advanced editing controls are parked-only.
+     * Keep the existing route if the request fails, including for a quick stop selected while guiding. */
+    internal fun updateCarTemplateStops(expectedDest: Place, expectedStops: List<Place>, stops: List<Place>, result: (Boolean) -> Unit) {
         if (BuildConfig.STORE != "play" || !RouteSync.isConnectedCar(this) || route == null || busy || simMode != 0 ||
             dest != expectedDest || via != expectedStops || !PassengerStopPolicy.valid(expectedDest, stops)) {
             result(false); return
