@@ -19,7 +19,7 @@
     <string name="car_location_denied">Brug kun telefonen, når bilen er sikkert parkeret. Navigation kræver præcis placering. Aktivér den om nødvendigt i Androids appindstillinger, mens bilen er parkeret.</string>
     <string name="car_location_allow">Tillad placering</string>
     <string name="car_location_ready">Placering er aktiveret. Fortsæt til kortet.</string>
-    <string name="car_phone_locked">Brug bilens skærm til navigation. Telefonens betjening er låst, mens Android Auto er tilsluttet.</string>
+    <string name="car_phone_locked">Brug bilens skærm til navigation. Vælg Indstillinger og Parkér og planlæg, når bilen er sikkert parkeret. Afbryd Android Auto for fuld betjening på telefonen.</string>
     <string name="play_roadworks">Vejarbejde og trafikhændelser</string>
     <string name="play_furniture">3D-gadelygter og trafiklys</string>
     <string name="privacy_controls">Privatliv og data</string>
@@ -31,4 +31,19 @@
     <string name="privacy_all_data">Slet alle lokale appdata</string>
     <string name="privacy_all_data_desc">Åbn Android-appindstillinger, vælg Lager og ryd data. Dette fjerner også gemte steder, indstillinger og offlinekort. Slet eksterne sikkerhedskopier separat.</string>
     <string name="privacy_support_delete">Anmod om sletning af supportdata</string>
+    <string name="car_parked_planner">Parkér og planlæg</string>
+    <string name="car_parked_only">Kun når bilen er sikkert parkeret</string>
+    <string name="car_parked_destination">Søg destination</string>
+    <string name="car_parked_add_stop">Tilføj mellemstop</string>
+    <string name="car_parked_edit_stops">Administrer mellemstop</string>
+    <string name="car_parked_more">Flere</string>
+    <string name="car_parked_no_stops">Ingen mellemstop at redigere</string>
+    <string name="car_parked_move_up">Flyt frem</string>
+    <string name="car_parked_move_down">Flyt tilbage</string>
+    <string name="car_parked_remove_stop">Fjern mellemstop</string>
+    <string name="car_parked_updated">Ruten er opdateret</string>
+    <string name="car_parked_update_failed">Ruten er uændret. Kontrollér forbindelsen og mellemstoppene.</string>
+    <string name="car_shared_destination">Destination fra telefon</string>
+    <string name="car_shared_expired">Ingen afventende destination</string>
+    <string name="car_shared_dismiss">Afvis</string>
 </resources>

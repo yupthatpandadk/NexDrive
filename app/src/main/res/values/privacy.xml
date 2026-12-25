@@ -19,7 +19,7 @@
     <string name="car_location_denied">Only use your phone when safely parked. Navigation needs precise location. If necessary, enable it in Android app settings while parked.</string>
     <string name="car_location_allow">Allow location</string>
     <string name="car_location_ready">Location is enabled. Continue to the map.</string>
-    <string name="car_phone_locked">Use the car screen for navigation. Phone interaction is locked while Android Auto is connected.</string>
+    <string name="car_phone_locked">Use the car screen for navigation. Open Settings, then Parked planning when safely parked. Disconnect Android Auto for full phone controls.</string>
     <string name="play_roadworks">Roadworks and traffic incidents</string>
     <string name="play_furniture">3D street lamps and traffic lights</string>
     <string name="privacy_controls">Privacy and data</string>
@@ -31,4 +31,19 @@
     <string name="privacy_all_data">Delete all local app data</string>
     <string name="privacy_all_data_desc">Open Android app settings, select Storage and clear data. This also removes saved places, settings and offline maps. Delete external backups separately.</string>
     <string name="privacy_support_delete">Request deletion of support data</string>
+    <string name="car_parked_planner">Parked planning</string>
+    <string name="car_parked_only">Available only while safely parked</string>
+    <string name="car_parked_destination">Search destination</string>
+    <string name="car_parked_add_stop">Add a stop</string>
+    <string name="car_parked_edit_stops">Manage stops</string>
+    <string name="car_parked_more">More</string>
+    <string name="car_parked_no_stops">No stops to edit</string>
+    <string name="car_parked_move_up">Move earlier</string>
+    <string name="car_parked_move_down">Move later</string>
+    <string name="car_parked_remove_stop">Remove stop</string>
+    <string name="car_parked_updated">Route updated</string>
+    <string name="car_parked_update_failed">Route unchanged. Check the connection and current stops.</string>
+    <string name="car_shared_destination">Destination from phone</string>
+    <string name="car_shared_expired">No pending destination</string>
+    <string name="car_shared_dismiss">Dismiss</string>
 </resources>

@@ -44,6 +44,8 @@ import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridTemplate
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.OnClickListener
+import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.Template
@@ -767,7 +769,8 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
         // Android Auto's buttons only change with the state (rebuilding them every second while the distance counts down made the
         // host redo its layout for nothing); the turn and distance go to the car's displays through updateTrip
         val sig = "${guiding}|${e.previewing}|${e.active}|${e.routes.size}|${e.busy}|${e.simMode}|${e.faster?.savedMin}|${e.soundMode}|${e.demoNext}|${stopOnCard(e)}|${com.headunit.launcher.ui.CarSearch.open}|${com.headunit.launcher.ui.CarSettingsCard.open}|${com.headunit.launcher.ui.CarStops.open}|${e.resume != null}"
-        if (sig != lastSig) { lastSig = sig; invalidate() }
+        val fullSig = sig + if (BuildConfig.STORE == "play") "|handoff:${RouteSync.pendingPhoneHandoff()?.at}" else ""
+        if (fullSig != lastSig) { lastSig = fullSig; invalidate() }
         val tsig = "${t?.maneuver}|${t?.street}|${t?.landmark}|${t?.exit}|${t?.dist?.let { Math.round(it / 10) }}|${eta?.secs?.let { Math.round(it / 30) }}|${eta?.dist?.let { Math.round(it / 100) }}|${System.identityHashCode(t?.lanes)}"
         if (guiding && t != null && eta != null && tsig != lastTrip) {
             lastTrip = tsig
@@ -896,6 +899,10 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
         val settings = Action.Builder().setIcon(icon(R.drawable.ic_car_settings)).setOnClickListener {
             screenManager.push(CarSettingsScreen(carContext, holder) {})
         }.build()
+        val pending = RouteSync.pendingPhoneHandoff()
+        val received = pending?.let { handoff -> Action.Builder().setIcon(icon(R.drawable.ic_car_pin))
+            .setOnClickListener(ParkedOnlyOnClickListener.create { if (RouteSync.pendingPhoneHandoff() === handoff) screenManager.push(SharedDestinationScreen(carContext, holder, handoff)) else invalidate() })
+            .build() }
         if (preview) {
             strip.addAction(Action.Builder().setTitle(L.t("Start")).setOnClickListener { e?.beginNavigation(); invalidate() }.build())
             if ((e?.routes?.size ?: 0) > 1) strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_altroute)).setOnClickListener {
@@ -903,6 +910,7 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
                 invalidate()
             }.build())
             strip.addAction(Action.Builder().setTitle(L.t("Cancel")).setOnClickListener { e?.endRoute(); invalidate() }.build())
+            strip.addAction(settings)
         } else if (guiding) {
             strip.addAction(Action.Builder().setTitle(L.t("Stop")).setOnClickListener { e?.endRoute(); invalidate() }.build())
             val faster = e?.faster
@@ -912,10 +920,11 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
             } else {
                 strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_report)).setOnClickListener { screenManager.push(ReportScreen(carContext, holder)) }.build())
                 val soundIcon = when (e?.soundMode ?: 0) { 0 -> R.drawable.ic_car_sound_on; 1 -> R.drawable.ic_car_sound_alerts; else -> R.drawable.ic_car_sound_off }
-                strip.addAction(Action.Builder().setIcon(icon(soundIcon)).setOnClickListener { e?.cycleSound(); invalidate() }.build())
+                strip.addAction(received ?: Action.Builder().setIcon(icon(soundIcon)).setOnClickListener { e?.cycleSound(); invalidate() }.build())
             }
             strip.addAction(settings)
         } else {
+            if (received != null) strip.addAction(received)
             strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_search)).setOnClickListener { screenManager.push(SearchScreen(carContext, holder)) }.build())
             strip.addAction(Action.Builder().setIcon(icon(R.drawable.ic_car_star)).setOnClickListener { screenManager.push(PlacesScreen(carContext, holder)) }.build())
             strip.addAction(settings)
@@ -1219,7 +1228,7 @@ private fun logoIcon(p: Place): CarIcon? = Logos.cached(Logos.domainFor(p))?.let
  * "See all locations" on the car: the branches as a list, quickest first (drive time and distance), and on the map. Picking one
  * goes there; Back closes it. Waits for the look-up with the list's loading spinner.
  */
-private class CarChainScreen(ctx: CarContext, private val holder: CarHolder) : Screen(ctx) {
+private class CarChainScreen(ctx: CarContext, private val holder: CarHolder, private val parkedOnly: Boolean = false, private val addAsStop: Boolean = false) : Screen(ctx) {
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val poll = object : Runnable { override fun run() { invalidate(); val e = holder.engine; if (e != null && e.chain == null && e.chainBusy) handler.postDelayed(this, 500) } }
     init {
@@ -1242,7 +1251,7 @@ private class CarChainScreen(ctx: CarContext, private val holder: CarHolder) : S
             val cheap = e.chainSort == "cheap"
             b.setActionStrip(androidx.car.app.model.ActionStrip.Builder().addAction(
                 Action.Builder().setTitle(if (cheap) L.t("Least detour") else L.t("Cheapest"))
-                    .setOnClickListener { e.sortChainBy(if (cheap) "route" else "cheap"); invalidate() }.build()).build())
+                    .setOnClickListener(parkedClick(parkedOnly) { e.sortChainBy(if (cheap) "route" else "cheap"); invalidate() }).build()).build())
         }
         val list = ItemList.Builder()
         for (s in e.chainSorted().take(limit.coerceIn(1, 25))) {
@@ -1253,7 +1262,12 @@ private class CarChainScreen(ctx: CarContext, private val holder: CarHolder) : S
                 val r = Row.Builder().setTitle(s.place.name)
                     .addText(L.t("+{0} min", Math.max(1, Math.round(s.detour / 60.0).toInt())) + " · " + L.t("{0} ahead", Geo.fmtDist(s.ahead, e.imperial)) + pr)
                     .setImage(logoIcon(s.place) ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFFEA4335.toInt()))
-                r.setOnClickListener { e.chainAddStop(s); screenManager.popToRoot() }
+                r.setOnClickListener(parkedClick(parkedOnly) {
+                    if (parkedOnly) {
+                        if (addAsStop) commitParkedStop(carContext, e, s.place) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+                        else { e.closeChain(); e.startRoute(s.place); screenManager.popToRoot() }
+                    } else { e.chainAddStop(s); screenManager.popToRoot() }
+                })
                 list.addItem(r.build())
                 continue
             }
@@ -1262,7 +1276,10 @@ private class CarChainScreen(ctx: CarContext, private val holder: CarHolder) : S
             val time = if (s.secs >= 0) L.t("{0} min", Math.max(1, Math.round(s.secs / 60.0).toInt())) + " · " else ""
             val r = Row.Builder().setTitle(road).addText(time + Geo.fmtDist(if (s.road >= 0) s.road else s.dist, e.imperial) + (parts.getOrNull(1)?.let { " · $it" } ?: ""))
                 .setImage(logoIcon(s.place) ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFFEA4335.toInt()))
-            r.setOnClickListener { e.chainGo(s); screenManager.popToRoot() }
+            r.setOnClickListener(parkedClick(parkedOnly) {
+                if (parkedOnly && addAsStop) commitParkedStop(carContext, e, s.place) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+                else { e.chainGo(s); screenManager.popToRoot() }
+            })
             list.addItem(r.build())
         }
         return b.setSingleList(list.build()).build()
@@ -1438,7 +1455,21 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
     private val keyboard: Boolean = true,
     /** While a route is being driven: "stop" adds what's picked as a stop on the way, "ask" asks on the map (Add as a stop /
      *  Go here instead); otherwise the route to it starts, as with no route. */
-    private val mode: String = "") : Screen(carContext) {
+    private val mode: String = "",
+    private val parkedOnly: Boolean = false) : Screen(carContext) {
+    private fun selectPlace(e: NavEngine?, p: Place) {
+        if (parkedOnly && mode == "stop") {
+            if (e == null || e.route == null || e.dest == null) {
+                parkedResult(carContext, false)
+                return
+            }
+            commitParkedStop(carContext, e, p) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+        } else {
+            go(e, p)
+            screenManager.popToRoot()
+        }
+    }
+
     private fun go(e: NavEngine?, p: Place) {
         if (e == null) return
         // (the search card this was opened from has done its job)
@@ -1473,7 +1504,7 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
             } else if (r !== shown) { shown = r; invalidate() }
             // what's in the search box hasn't been searched for (see [ask]): searched now
             if (e != null && query.length >= 3 && query != asked && !typedPending) ask(query)
-            if (autoGo) {
+            if (autoGo && !parkedOnly) {
                 if (e != null && r !== before && r.isNotEmpty()) {
                     autoGo = false
                     val p = r.first()
@@ -1527,14 +1558,14 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
             val q = query.trim()
             list.addItem(Row.Builder().setTitle(L.t("See them along your route")).addText(L.t("On the map, with the time each adds"))
                 .setImage(rowIcon(carContext, R.drawable.ic_car_route, 0xFF4C8DFF.toInt()))
-                .setOnClickListener { e?.openStopSearch(q); screenManager.push(CarChainScreen(carContext, holder)) }.build())
+                .setOnClickListener(parkedClick(parkedOnly) { e?.openStopSearch(q); screenManager.push(CarChainScreen(carContext, holder, parkedOnly, mode == "stop")) }).build())
         }
         if (chainN >= 2 && !onRoute) {
             val first = shown.firstOrNull { Logos.norm(it.name).startsWith(Logos.norm(query)) }
             val r = Row.Builder().setTitle(L.t("See all {0} locations", chainN)).addText(L.t(if (e?.imperial == true) "Within 10 miles" else "Within 15 km"))
                 .setImage(first?.let { logoIcon(it) } ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFF4C8DFF.toInt()))
             val q = query.trim()
-            r.setOnClickListener { e?.openChain(q); screenManager.push(CarChainScreen(carContext, holder)) }
+            r.setOnClickListener(parkedClick(parkedOnly) { e?.openChain(q); screenManager.push(CarChainScreen(carContext, holder, parkedOnly, mode == "stop")) })
             list.addItem(r.build())
         }
         // nothing typed yet: Home, Work, saved and recent places to tap, rather than an empty screen
@@ -1552,7 +1583,7 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
                 val r = Row.Builder().setTitle(label).setImage(rowIcon(carContext, ic.first, ic.second))
                 val line = listOf(distFrom(e, p), if (label == p.name) p.sub else p.name).filter { it.isNotBlank() }.joinToString(" · ")
                 if (line.isNotBlank()) r.addText(line)
-                r.setOnClickListener { go(e, p); screenManager.popToRoot() }
+                r.setOnClickListener(parkedClick(parkedOnly) { selectPlace(e, p) })
                 list.addItem(r.build())
             }
         }
@@ -1561,7 +1592,7 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
             val r = Row.Builder().setTitle(p.name).setImage(logoIcon(p) ?: rowIcon(carContext, R.drawable.ic_car_pin, 0xFFEA4335.toInt()))
             val line = listOf(distFrom(e, p), p.sub).filter { it.isNotBlank() }.joinToString(" · ")
             if (line.isNotBlank()) r.addText(line)
-            r.setOnClickListener { go(e, p); screenManager.popToRoot() }
+            r.setOnClickListener(parkedClick(parkedOnly) { selectPlace(e, p) })
             list.addItem(r.build())
         }
         val b = SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
@@ -1589,7 +1620,7 @@ class SearchScreen(carContext: CarContext, private val holder: CarHolder, initia
 }
 
 /** Fuel, charging, food, coffee or parking near you (or along the route): the same search as the app's chips. Tap one to go. */
-class NearbyScreen(carContext: CarContext, private val holder: CarHolder, private val kind: String) : Screen(carContext) {
+class NearbyScreen(carContext: CarContext, private val holder: CarHolder, private val kind: String, private val parkedOnly: Boolean = false, private val addAsStop: Boolean = false) : Screen(carContext) {
     private val handler = Handler(Looper.getMainLooper())
     private var shown: List<com.headunit.launcher.Nearby>? = null
     private var busyShown = true
@@ -1640,17 +1671,19 @@ class NearbyScreen(carContext: CarContext, private val holder: CarHolder, privat
             if (n.extra.isNotBlank()) bits += n.extra
             r.addText(bits.joinToString(" · "))
             if (n.place.sub.isNotBlank()) r.addText(n.place.sub)
-            r.setOnClickListener {
-                val en = holder.engine ?: return@setOnClickListener
-                // one of your folders: its own list (the car's back button comes back here)
+            r.setOnClickListener(parkedClick(parkedOnly) action@{
+                val en = holder.engine ?: return@action
                 if (n.place.web.startsWith("folder:")) {
-                    screenManager.push(NearbyScreen(carContext, holder, kind.substringBefore(':') + ":" + n.place.web.removePrefix("folder:")))
-                    return@setOnClickListener
+                    screenManager.push(NearbyScreen(carContext, holder, kind.substringBefore(':') + ":" + n.place.web.removePrefix("folder:"), parkedOnly, addAsStop))
+                    return@action
                 }
-                // on a route it becomes a stop (as in the app); otherwise it's where you're going
-                if (en.route != null && !en.previewing) en.addStop(n.place) else en.startRoute(n.place)
-                screenManager.popToRoot()
-            }
+                if (parkedOnly && addAsStop) {
+                    commitParkedStop(carContext, en, n.place) { if (it && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) screenManager.popToRoot() }
+                } else {
+                    if (!parkedOnly && en.route != null && !en.previewing) en.addStop(n.place) else en.startRoute(n.place)
+                    screenManager.popToRoot()
+                }
+            })
             list.addItem(r.build())
         }
         return b.setSingleList(list.build()).build()
@@ -1677,6 +1710,15 @@ class CarSettingsScreen(carContext: CarContext, private val holder: CarHolder, p
         // most needed first: some cars only allow a few rows in a list, so what doesn't fit goes on a second page ("More settings")
         // rather than being left off (the last rows used to be cut off altogether on those cars)
         val rows = ArrayList<Row>()
+        if (BuildConfig.STORE == "play") RouteSync.pendingPhoneHandoff()?.let { handoff ->
+            rows += Row.Builder().setTitle(carContext.getString(R.string.car_shared_destination))
+                .addText(carContext.getString(R.string.car_parked_only))
+                .setOnClickListener(ParkedOnlyOnClickListener.create { if (RouteSync.pendingPhoneHandoff() === handoff) screenManager.push(SharedDestinationScreen(carContext, holder, handoff)) else invalidate() }).build()
+        }
+        if (BuildConfig.STORE == "play") rows += Row.Builder().setTitle(carContext.getString(R.string.car_parked_planner))
+            .addText(carContext.getString(R.string.car_parked_only))
+            .setBrowsable(true)
+            .setOnClickListener(ParkedOnlyOnClickListener.create { screenManager.push(ParkedPlanningScreen(carContext, holder)) }).build()
         // ending the route (Android Auto's Stop button is left out when the trip card's red button is there; this one can be
         // reached with a rotary knob too)
         if (e != null && e.route != null && !e.previewing) rows += Row.Builder().setTitle(L.t("End route"))

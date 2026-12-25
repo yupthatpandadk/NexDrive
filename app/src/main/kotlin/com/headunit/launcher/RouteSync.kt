@@ -27,7 +27,35 @@ object RouteSync {
     private var carSessions by androidx.compose.runtime.mutableStateOf(0)
     val phoneRestricted: Boolean get() = projectionActive || carSessions > 0 || carOn
     fun sessionOpened() { carSessions++ }
-    fun sessionClosed() { carSessions = (carSessions - 1).coerceAtLeast(0) }
+    fun sessionClosed() {
+        carSessions = (carSessions - 1).coerceAtLeast(0)
+        if (carSessions == 0) phoneHandoff = null
+    }
+
+    /** Explicit Android Shares are held in memory only, never auto-start a trip or reveal phone controls. */
+    data class PhoneHandoff(val text: String, val at: Long)
+    private var phoneHandoff: PhoneHandoff? = null
+
+    fun offerPhoneHandoff(text: String): Boolean {
+        if (carSessions <= 0 || !phoneRestricted || text.isBlank() || text.length > 4096) return false
+        phoneHandoff = PhoneHandoff(text, android.os.SystemClock.elapsedRealtime())
+        return true
+    }
+
+    fun pendingPhoneHandoff(): PhoneHandoff? {
+        val pending = phoneHandoff ?: return null
+        if (carSessions <= 0 || android.os.SystemClock.elapsedRealtime() - pending.at >= 5 * 60_000L) {
+            phoneHandoff = null
+            return null
+        }
+        return pending
+    }
+
+    fun consumePhoneHandoff(expected: PhoneHandoff): Boolean {
+        if (pendingPhoneHandoff() !== expected) return false
+        phoneHandoff = null
+        return true
+    }
 
     /** The car engine is the authority for passenger edits; never edit a stale phone-side trip. */
     var connectedCar by androidx.compose.runtime.mutableStateOf<NavEngine?>(null)

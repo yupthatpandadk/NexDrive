@@ -1761,6 +1761,17 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             replacementStops = stops.toList(), onResult = result)
     }
 
+    /** Invoked only by host-gated parked car template actions. Keep the existing route if the request fails. */
+    internal fun updateParkedCarStops(expectedDest: Place, expectedStops: List<Place>, stops: List<Place>, result: (Boolean) -> Unit) {
+        if (BuildConfig.STORE != "play" || !RouteSync.isConnectedCar(this) || route == null || busy || simMode != 0 ||
+            dest != expectedDest || via != expectedStops || !PassengerStopPolicy.valid(expectedDest, stops)) {
+            result(false); return
+        }
+        if (stops == via) { result(true); return }
+        startRoute(expectedDest, departMin, keepVia = true, startNow = !previewing,
+            replacementStops = stops.toList(), onResult = result, parkedCarEdit = true)
+    }
+
     /** Route settings (avoid motorways, tolls...) changed: work the route out again with them, if there is one. */
     fun rerouteForSettings() {
         val d = dest ?: return
@@ -2921,9 +2932,11 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     private var routePlanRevision = 0L
 
     fun startRoute(to: Place, departInMin: Int = 0, keepVia: Boolean = false, startNow: Boolean = false, preferVia: String = "", fromTrack: Boolean = false,
-                   replacementStops: List<Place>? = null, fromSync: Boolean = false, onResult: ((Boolean) -> Unit)? = null) {
+                   replacementStops: List<Place>? = null, fromSync: Boolean = false, parkedCarEdit: Boolean = false, onResult: ((Boolean) -> Unit)? = null) {
         val originalDest = dest
         val originalStops = via.toList()
+        val originalRoute = route
+        val originalPreview = previewing
         val passengerEdit = replacementStops != null && !fromSync
         // Explicit replacement stops are a draft until we have a valid route. Never overwrite the active trip on a failed request.
         val requestedStops = replacementStops?.toList()
@@ -2931,7 +2944,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         fun stillCurrent(): Boolean = when {
             requestRevision != routePlanRevision -> false
             fromSync -> requestedStops != null && RouteSync.isCurrent(to, requestedStops)
-            passengerEdit -> RouteSync.isConnectedCar(this) && driving() && dest == originalDest && via == originalStops
+            passengerEdit -> RouteSync.isConnectedCar(this) &&
+                (if (parkedCarEdit) route != null && route === originalRoute && previewing == originalPreview else driving()) &&
+                dest == originalDest && via == originalStops
             else -> true
         }
         // a GPX track picked from the search (on the car screen, say): drive it rather than to its start
@@ -3010,9 +3025,10 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 following = false
                 previewing = true
                 // A stop change must not flash the route-choice screen or zoom out on the car while driving.
-                if (startNow && requestedStops != null) {
+                if (requestedStops != null) {
                     waitingFor = null; waitJob?.cancel()
-                    beginNavigation(publishSync = !fromSync)
+                    if (startNow) beginNavigation(publishSync = !fromSync)
+                    else map.fit(rs.take(3).flatMap { r -> r.pts.filterIndexed { i, _ -> i % 8 == 0 } + r.pts.last() })
                     committed = true
                     return@launch
                 }

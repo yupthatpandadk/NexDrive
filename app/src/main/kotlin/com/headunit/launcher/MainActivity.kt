@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
                 if (RouteSync.phoneRestricted) {
                     PlayPrivacy.dismissDisclosure()
                     if (!hasLocation()) initialPermissionsRequested = false
-                    initialLinkPending = false
+                    if (initialLinkPending) { initialLinkPending = false; handleShared(intent) }
                 } else if (type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_NOT_CONNECTED) {
                     requestInitialPermissions()
                     if (initialLinkPending) { initialLinkPending = false; handleShared(intent) }
@@ -293,14 +293,21 @@ class MainActivity : ComponentActivity() {
 
     /** A destination shared from another app (a Google Maps link, a geo: link or an address). */
     private fun handleShared(i: android.content.Intent?) {
-        if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) return
         val text = ExternalLinks.textOf(i) ?: return
+        if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) {
+            // Only explicit Android Shares, never start navigation or open a phone interaction while projected.
+            if (i?.action == android.content.Intent.ACTION_SEND) RouteSync.offerPhoneHandoff(text)
+            return
+        }
         lifecycleScope.launch {
             val t = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ExternalLinks.parse(text) } } catch (e: Exception) { null }
             // wait (briefly) for a first position so the route can start from where you are
             var n = 0
             while (t?.pos != null && engine.fix == null && n < 20) { kotlinx.coroutines.delay(500); n++ }
-            if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) return@launch
+            if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) {
+                if (i?.action == android.content.Intent.ACTION_SEND) RouteSync.offerPhoneHandoff(text)
+                return@launch
+            }
             if (t != null) engine.openShared(t) else engine.toast("Couldn't read a place from that", 3500)
         }
     }
