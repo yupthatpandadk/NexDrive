@@ -4,6 +4,7 @@ What's changed in NexDrive, newest first. The first section is shown in the app'
 
 ## 1.1
 
+- Settings › Fuel & charging is shorter: the UK, German and Australian fuel price keys only show where they can be used, and not for electric cars
 - Google Play edition: with Android Auto connected, a passenger can add, reorder and remove stops from the phone (Passenger route editor)
 - Simplified Android Auto setup: only standard Android Auto settings remain; app updates use the ordinary Android installer.
 - Google Play edition: the map, routes, search and traffic work straight away, with no Mapbox key to set up

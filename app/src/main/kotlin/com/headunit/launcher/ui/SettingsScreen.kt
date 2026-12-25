@@ -159,7 +159,11 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, o
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
     val matches = remember(query) {
-        if (words.isEmpty()) emptyList() else settingsIndex.filter { r ->
+        val fuelKeys = com.headunit.launcher.FuelPriceKeyPolicy
+        val petrol = !engine.hideFuel; val cc = engine.detectedCountry
+        val hiddenFuel = fuelKeys.hiddenTitles(fuelKeys.shows("GB", cc, petrol, fuelKeys.ukSaved(prefs)),
+            fuelKeys.shows("DE", cc, petrol, fuelKeys.germanySaved(prefs)), fuelKeys.shows("AU", cc, petrol, fuelKeys.australiaSaved(prefs)))
+        if (words.isEmpty()) emptyList() else settingsIndex.filter { r -> r.title !in hiddenFuel }.filter { r ->
             // (English and the chosen language both match, so "Sprache" and "language" find the same setting)
             val hay = (r.title + " " + L.t(r.title) + " " + r.sub + " " + r.group + " " + L.t(r.group) + " " + sections[r.section].title).lowercase()
             (BuildConfig.STORE != "play" || r.title !in setOf("Donate", "Lock typing while driving", "Number-plate cameras", "Speed cameras", "Average speed checks", "Off where they're banned", "Speed camera size")) && words.all { hay.contains(it) }
@@ -1201,30 +1205,42 @@ private fun FuelSection(prefs: Prefs, engine: NavEngine) {
     fun fmt1(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.1f", v)
     val ctx = LocalContext.current
     val sc = rememberCoroutineScope()
-    SGroup(L.t("Fuel prices"), footer = L.t("Live prices come from the government's Fuel Finder scheme. It's free: on gov.uk search \"Fuel Finder\", register as an information recipient with a GOV.UK One Login, then paste the client ID and secret here. Without them the fuel list still works, just without prices.")) {
+    // (whether a key was saved is read once: clearing a field to paste a new key mustn't take the field away)
+    val policy = com.headunit.launcher.FuelPriceKeyPolicy
+    val hadUk = remember { policy.ukSaved(prefs) }
+    val hadDe = remember { policy.germanySaved(prefs) }
+    val hadAu = remember { policy.australiaSaved(prefs) }
+    val cc = engine.detectedCountry
+    val petrol = !engine.hideFuel
+    val showUk = policy.shows("GB", cc, petrol, hadUk)
+    val showDe = policy.shows("DE", cc, petrol, hadDe)
+    val showAu = policy.shows("AU", cc, petrol, hadAu)
+    SGroup(L.t("Fuel prices"), footer = if (!showUk) null else L.t("Live prices come from the government's Fuel Finder scheme. It's free: on gov.uk search \"Fuel Finder\", register as an information recipient with a GOV.UK One Login, then paste the client ID and secret here. Without them the fuel list still works, just without prices.")) {
         SChoice(L.t("Your fuel"), listOf("E10" to L.t("Unleaded"), "E5" to L.t("Super"), "B7" to L.t("Diesel"), "E85" to L.t("Bioethanol (E85)"), "LPG" to L.t("LPG (Autogas)"), "EV" to L.t("Electric")), prefs.s(PreferenceKeys.FUEL_TYPE, "E10")) { prefs.put(PreferenceKeys.FUEL_TYPE, it) }
         SToggle(prefs, L.t("Suggest a fuel stop on long trips"), "smartfuel", true, if (prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV") (if (mi) L.t("Over about 95 miles") else L.t("Over about 150 km")) + L.t(", a charging point along the way with the shortest detour") else (if (mi) L.t("Over about 95 miles") else L.t("Over about 150 km")) + L.t(", the best-value station along the way"))
-        SFieldItem(L.t("Client ID"), prefs.s(PreferenceKeys.FFID, "")) { prefs.put(PreferenceKeys.FFID, it.trim()) }
-        SFieldItem(L.t("Client secret"), prefs.s(PreferenceKeys.FFSECRET, ""), password = true) { prefs.put(PreferenceKeys.FFSECRET, it.trim()) }
-        var st by remember { mutableStateOf(FuelFinder.status) }
-        var busy by remember { mutableStateOf(false) }
-        SItem(L.t("Prices"), st.ifBlank { if (FuelFinder.configured(prefs)) L.t("Not downloaded yet") else L.t("Add your details first") }) {
-            SButton(if (busy) L.t("Updating…") else L.t("Update now"), primary = true) {
-                if (!busy && FuelFinder.configured(prefs)) {
-                    busy = true; st = L.t("Downloading stations and prices (the first time takes a minute)…")
-                    sc.launch {
-                        try { withContext(Dispatchers.IO) { FuelFinder.refresh(ctx, prefs, force = true) } } catch (e: Exception) { }
-                        st = FuelFinder.status; busy = false
+        if (showUk) {
+            SFieldItem(L.t("Client ID"), prefs.s(PreferenceKeys.FFID, "")) { prefs.put(PreferenceKeys.FFID, it.trim()) }
+            SFieldItem(L.t("Client secret"), prefs.s(PreferenceKeys.FFSECRET, ""), password = true) { prefs.put(PreferenceKeys.FFSECRET, it.trim()) }
+            var st by remember { mutableStateOf(FuelFinder.status) }
+            var busy by remember { mutableStateOf(false) }
+            SItem(L.t("Prices"), st.ifBlank { if (FuelFinder.configured(prefs)) L.t("Not downloaded yet") else L.t("Add your details first") }) {
+                SButton(if (busy) L.t("Updating…") else L.t("Update now"), primary = true) {
+                    if (!busy && FuelFinder.configured(prefs)) {
+                        busy = true; st = L.t("Downloading stations and prices (the first time takes a minute)…")
+                        sc.launch {
+                            try { withContext(Dispatchers.IO) { FuelFinder.refresh(ctx, prefs, force = true) } } catch (e: Exception) { }
+                            st = FuelFinder.status; busy = false
+                        }
                     }
                 }
             }
+            SItem(L.t("Spotted a wrong price?")) { SButton(L.t("Report it")) { openSystemSettings(ctx, android.content.Intent.ACTION_VIEW, android.net.Uri.parse(FuelFinder.REPORT_URL)) } }
         }
-        SItem(L.t("Spotted a wrong price?")) { SButton(L.t("Report it")) { openSystemSettings(ctx, android.content.Intent.ACTION_VIEW, android.net.Uri.parse(FuelFinder.REPORT_URL)) } }
     }
-    SGroup(L.t("Fuel prices outside the UK"), footer = L.t("France and Austria work by themselves, from their governments' own price services. Germany needs a free key from creativecommons.tankerkoenig.de (Tankerkönig). Australia (NSW and Tasmania) needs a free API key and secret from api.nsw.gov.au (Fuel API). Prices show in cents a litre, e.g. 189.9c. Elsewhere the fuel list still works, without prices.") + " " + L.t("Italy works by itself too, with the government's prices from each morning, updated once a day.")) {
-        SFieldItem(L.t("Tankerkönig key (Germany)"), prefs.s(PreferenceKeys.TANKERKOENIG_KEY, ""), placeholder = L.t("Paste the key"), password = true) { prefs.put(PreferenceKeys.TANKERKOENIG_KEY, it.trim()) }
-        SFieldItem(L.t("FuelCheck API key (Australia)"), prefs.s(PreferenceKeys.NSW_FUEL_KEY, ""), sub = L.t("New South Wales and Tasmania"), placeholder = L.t("Paste the API key"), password = true) { prefs.put(PreferenceKeys.NSW_FUEL_KEY, it.trim()) }
-        SFieldItem(L.t("FuelCheck API secret"), prefs.s(PreferenceKeys.NSW_FUEL_SECRET, ""), placeholder = L.t("Paste the API secret"), password = true) { prefs.put(PreferenceKeys.NSW_FUEL_SECRET, it.trim()) }
+    if (showDe || showAu) SGroup(L.t("Fuel prices outside the UK"), footer = L.t("France and Austria work by themselves, from their governments' own price services. Germany needs a free key from creativecommons.tankerkoenig.de (Tankerkönig). Australia (NSW and Tasmania) needs a free API key and secret from api.nsw.gov.au (Fuel API). Prices show in cents a litre, e.g. 189.9c. Elsewhere the fuel list still works, without prices.") + " " + L.t("Italy works by itself too, with the government's prices from each morning, updated once a day.")) {
+        if (showDe) SFieldItem(L.t("Tankerkönig key (Germany)"), prefs.s(PreferenceKeys.TANKERKOENIG_KEY, ""), placeholder = L.t("Paste the key"), password = true) { prefs.put(PreferenceKeys.TANKERKOENIG_KEY, it.trim()) }
+        if (showAu) SFieldItem(L.t("FuelCheck API key (Australia)"), prefs.s(PreferenceKeys.NSW_FUEL_KEY, ""), sub = L.t("New South Wales and Tasmania"), placeholder = L.t("Paste the API key"), password = true) { prefs.put(PreferenceKeys.NSW_FUEL_KEY, it.trim()) }
+        if (showAu) SFieldItem(L.t("FuelCheck API secret"), prefs.s(PreferenceKeys.NSW_FUEL_SECRET, ""), placeholder = L.t("Paste the API secret"), password = true) { prefs.put(PreferenceKeys.NSW_FUEL_SECRET, it.trim()) }
     }
     if (prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV") SGroup(L.t("Your electric car"), footer = L.t("With the efficiency and price filled in, each route shows roughly what it will cost to charge for. The efficiency and battery size also give the battery estimate on the trip card and the charging stop suggestions (set your battery level on the route options).")) {
         SToggle(prefs, L.t("Battery estimate on the trip card"), PreferenceKeys.EV_PCT_CARD, true, L.t("Roughly how much battery you'll arrive with, on the phone and Android Auto. It's worked out from your settings, not read from the car"))
