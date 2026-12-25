@@ -5,7 +5,7 @@
     <string name="privacy_decline">Not now</string>
     <string name="privacy_continue">Continue</string>
     <string name="privacy_location_title">Location for navigation</string>
-    <string name="privacy_location_message">NexDrive uses precise location to show your position, find places and guide you. During active navigation or while the map is open in Android Auto, it can also use location when the phone screen is off, with a navigation notification. Online maps, search, traffic and weather send the positions or searches needed to map and data providers such as Mapbox, TomTom and OpenStreetMap services. The Mapbox SDK may also send de-identified location and usage telemetry; you can opt out from the map attribution menu. Your saved places and trips stay on your device unless you choose to export or share them. You can decline or change permissions in Android settings.</string>
+    <string name="privacy_location_message">NexDrive uses precise location to show your position, find places and guide you. During active navigation, it can also use location when the phone screen is off, with a navigation notification. Online maps, search, traffic and weather send the positions or searches needed to map and data providers such as Mapbox, TomTom and OpenStreetMap services. The Mapbox SDK may also send de-identified location and usage telemetry; you can opt out from the map attribution menu. Your saved places and trips stay on your device unless you choose to export or share them. You can decline or change permissions in Android settings.</string>
     <string name="privacy_mic_title">Microphone for voice search</string>
     <string name="privacy_mic_message">When you tap voice search, NexDrive uses the microphone and Android speech recognition to convert your speech into a search. The recognition service may process audio online. NexDrive receives the text and does not store audio. Voice search is optional.</string>
     <string name="privacy_media_title">Optional media information</string>
@@ -19,4 +19,16 @@
     <string name="car_location_denied">Only use your phone when safely parked. Navigation needs precise location. If necessary, enable it in Android app settings while parked.</string>
     <string name="car_location_allow">Allow location</string>
     <string name="car_location_ready">Location is enabled. Continue to the map.</string>
+    <string name="car_phone_locked">Use the car screen for navigation. Phone interaction is locked while Android Auto is connected.</string>
+    <string name="play_roadworks">Roadworks and traffic incidents</string>
+    <string name="play_furniture">3D street lamps and traffic lights</string>
+    <string name="privacy_controls">Privacy and data</string>
+    <string name="privacy_history">Navigation history</string>
+    <string name="privacy_history_desc">Automatically recorded history expires after 90 days and is cleaned up when the app is used. Saved content and external copies are kept.</string>
+    <string name="privacy_delete">Delete history</string>
+    <string name="privacy_delete_confirm">Delete local history, recent places, trip records, last location and diagnostics? Saved favourites, maps and GPX files are kept. History may be recorded again as you use the app.</string>
+    <string name="privacy_deleted">Local history deleted</string>
+    <string name="privacy_all_data">Delete all local app data</string>
+    <string name="privacy_all_data_desc">Open Android app settings, select Storage and clear data. This also removes saved places, settings and offline maps. Delete external backups separately.</string>
+    <string name="privacy_support_delete">Request deletion of support data</string>
 </resources>

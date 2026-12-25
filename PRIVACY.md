@@ -1,6 +1,6 @@
 # NexDrive privacy policy
 
-Last updated: 22 December 2026
+Last updated: 25 December 2026
 
 NexDrive is an Android navigation app for phones, car head units and Android Auto. It is developed by the NexDrive developer (GitHub: yupthatpandadk). For privacy questions and requests, email [yupthatpanda@gmail.com](mailto:yupthatpanda@gmail.com). This policy applies to the Google Play and GitHub editions.
 
@@ -13,7 +13,7 @@ NexDrive is an Android navigation app for phones, car head units and Android Aut
 
 ## Information used and why
 
-NexDrive uses your precise location, motion and heading (from the phone or supported Android Auto vehicle GPS) to show your position, calculate and follow routes, provide warnings and find nearby places. It uses addresses and searches to find destinations, and may use your chosen vehicle information to plan suitable routes and charging stops. The app can continue using location during a route or when the map is open in Android Auto, including when the phone screen is off. A foreground-service notification accompanies this use. The app requests location access and explains its purpose before the Play edition's permission prompt. You can deny or revoke location in Android settings; navigation will be limited.
+NexDrive uses your precise location, motion and heading (from the phone or supported Android Auto vehicle GPS) to show your position, calculate and follow routes, provide warnings and find nearby places. It uses addresses and searches to find destinations, and may use your chosen vehicle information to plan suitable routes and charging stops. During active route guidance the app can continue using location when the phone screen is off; a foreground-service notification accompanies this use. The Play edition limits phone interaction while Android Auto is connected. The app requests location access and explains its purpose before the Play edition's permission prompt. You can deny or revoke location in Android settings; navigation will be limited.
 
 Saved places, home and work locations, recent searches, trips, GPX tracks, parking location and preferences are stored locally. Map downloads, operational logs, crash reports, diagnostic information and service caches may also be stored locally. These are used for navigation, functionality and troubleshooting, not advertising.
 
@@ -44,7 +44,7 @@ Online requests use encrypted HTTPS connections; the exception is an on-device l
 
 ## Retention and deletion
 
-Local records remain until you clear them using the app's available controls, clear app storage in Android settings, or uninstall NexDrive. You may delete external backups and GPX exports at their chosen storage destination; uninstalling does not remove copies stored outside app storage. Third-party online services set their own retention and deletion policies. Contact yupthatpanda@gmail.com about deleting data you have sent to NexDrive support; support correspondence is retained only as needed for the request, troubleshooting and applicable obligations. No NexDrive account needs deletion.
+Automatically recorded local recent places, trips, route-resume information and last known position expire after 90 days and are cleaned up on startup and during use; old records without a reliable date are removed. You can delete recorded history in Settings > About & backup > Privacy and data in the Play edition. Explicitly saved places, GPX tracks, downloaded maps and backups are kept until you delete them. Clear app storage in Android settings or uninstall NexDrive to remove local app data. You may delete external backups and GPX exports at their chosen storage destination; uninstalling does not remove copies stored outside app storage. Third-party online services set their own retention and deletion policies. Contact yupthatpanda@gmail.com about deleting data you have sent to NexDrive support; support correspondence is retained only as needed for the request, troubleshooting and applicable obligations. No NexDrive account needs deletion.
 
 ## Security and choices
 

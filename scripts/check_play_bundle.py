@@ -20,12 +20,22 @@ for forbidden in (
     "android.permission.ACCESS_BACKGROUND_LOCATION",
     "android.permission.QUERY_ALL_PACKAGES",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "com.google.android.gms.permission.AD_ID",
+    "android.permission.AD_ID",
+    "android.permission.READ_CONTACTS",
+    "android.permission.READ_SMS",
+    "android.permission.READ_CALL_LOG",
 ):
     assert forbidden not in permissions, f"Unexpected Play permission: {forbidden}"
 assert root.find("application").get(ns + "debuggable") != "true", "Debuggable release"
 
 # Do not claim web domains we do not control. Android's system Share UI still delivers Maps URLs.
 app = root.find("application")
+assert app.get(ns + "allowBackup") == "false", "Automatic Android backup must be disabled"
+assert app.get(ns + "usesCleartextTraffic") == "false", "Cleartext network traffic enabled"
+nav = next(s for s in app.findall("service") if s.get(ns + "name", "").endswith(".NavService"))
+assert nav.get(ns + "exported") == "false", "Navigation service exported"
+assert nav.get(ns + "foregroundServiceType") == "location", "Unexpected navigation foreground service type"
 main = next(a for a in app.findall("activity")
             if a.get(ns + "name", "").endswith(".MainActivity"))
 def values(f, child, attr="name"):

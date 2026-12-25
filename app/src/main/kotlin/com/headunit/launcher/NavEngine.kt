@@ -708,6 +708,9 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     prefs.b(PreferenceKeys.STOPPED_OVERVIEW, true)) fix?.let { try { onPosition(it, true) } catch (e: Exception) { } }
             }
         }
+        scope.launch {
+            while (true) { delay(60 * 60_000L); DataRetention.prune(ctx, prefs) }
+        }
         // look for a newer app and newer map data straight after starting (the checks are a few small requests)
         scope.launch {
             if (Updater.enabled) try { withContext(Dispatchers.IO) { Updater.cleanUp(ctx) } } catch (e: Exception) { }
@@ -968,8 +971,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** Plays a sample alert (chime, banner and voice) so the sound can be checked. */
     fun testAlert() {
         chime(android.media.ToneGenerator.TONE_PROP_PROMPT)
-        raiseAlert("camera", "Test alert: speed camera ahead")
-        speak(L.t("Speed camera ahead"), true)
+        if (BuildConfig.STORE == "play") {
+            raiseAlert("report", L.t("Hazard reported ahead"))
+            speak(L.t("Hazard reported ahead"), true)
+        } else {
+            raiseAlert("camera", "Test alert: speed camera ahead")
+            speak(L.t("Speed camera ahead"), true)
+        }
     }
 
     fun shutdown() {
@@ -1515,11 +1523,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (t - startSavedAt > 15_000 && (!l.hasAccuracy() || l.accuracy < 60f)) {
                 startSavedAt = t
                 prefs.put(PreferenceKeys.STARTPOS, "%.5f,%.5f,%.0f".format(Locale.US, l.latitude, l.longitude, if (l.hasBearing()) l.bearing.toDouble() else -1.0))
+                prefs.put("startpos_at", t)
             }
             if (t - posSavedAt > 600_000) {
                 posSavedAt = t
                 prefs.put(PreferenceKeys.LASTLAT, Math.round(l.latitude * 10) / 10.0)
                 prefs.put(PreferenceKeys.LASTLON, Math.round(l.longitude * 10) / 10.0)
+                prefs.put("last_location_at", t)
             }
         }
         if (simMode != 0) return
@@ -1742,7 +1752,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     /** Phone passenger editor: apply only to the same live car trip and keep guidance if planning fails. */
     fun updatePassengerStops(expectedDest: Place, expectedStops: List<Place>, stops: List<Place>, result: (Boolean) -> Unit) {
-        if (!RouteSync.isConnectedCar(this) || !driving() || busy || simMode != 0 ||
+        if (BuildConfig.STORE == "play" || !RouteSync.isConnectedCar(this) || !driving() || busy || simMode != 0 ||
             dest != expectedDest || via != expectedStops || !PassengerStopPolicy.valid(expectedDest, stops)) {
             result(false); return
         }
@@ -2002,6 +2012,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     private val autoCheckGapMs = 30 * 60_000L
 
     fun onOpened() {
+        DataRetention.prune(ctx, prefs)
         if (!online()) return
         checkForUpdate()
         checkDataUpdates()
@@ -2063,7 +2074,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     fun canOfferAppUpdate(automatic: Boolean = true): Boolean =
-        !isCar && AppUpdatePolicy.safeToOffer(route != null || previewing, RouteSync.carOn || RouteSync.carConnected(),
+        !isCar && AppUpdatePolicy.safeToOffer(route != null || previewing, RouteSync.phoneRestricted || RouteSync.carConnected(),
             simMode != 0, deadReckoning, fix?.speed, automatic)
 
     // ---- newer map data for the downloaded areas ----
@@ -3751,7 +3762,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             // on a route: the cameras along it, by distance along the road (works round bends, where "straight ahead" doesn't)
             // the cameras that start or end an average speed check (or stand along one) are announced as the check, not as a plain
             // camera: both used the same banner, so "Speed camera" came up first and hid "Average speed check" (GitHub #107)
-            val zones = if (prefs.b(PreferenceKeys.AVGZONES, true)) placed?.takeIf { it.route === route }?.avg.orEmpty() else emptyList()
+            val zones = if (averageCamerasOn()) placed?.takeIf { it.route === route }?.avg.orEmpty() else emptyList()
             for ((c, off) in rc) {
                 val ahead = off - curProg
                 if (ahead < -15.0 || ahead > warnAt || ahead >= bestD) continue
@@ -4087,7 +4098,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 JourneyHistory(o.optLong("id"), placeOf(o.getJSONObject("d")),
                     (0 until v.length()).map { placeOf(v.getJSONObject(it)) })
             } catch (e: Exception) { null }
-        }.sortedByDescending { it.id }.take(8)
+        }.filter { DataRetention.keep(it.id) }.sortedByDescending { it.id }.take(8)
     } catch (e: Exception) { emptyList() }
 
     private fun rememberMultiStopJourney() {
@@ -5087,7 +5098,12 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     /** Camera alerts are on: switched on in Settings, and not in a country that bans them (unless you've chosen to keep them there). */
-    fun camerasOn(): Boolean = prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) && !(detectedCountry in CAMERA_BANNED && (BuildConfig.STORE == "play" || prefs.b(PreferenceKeys.CAMBANOBEY, true)))
+    // Play distribution is global. Enforcement-camera features stay off until jurisdictions have
+    // been reviewed explicitly; ordinary speed limits and road hazard notifications remain on.
+    fun camerasOn(): Boolean = BuildConfig.STORE != "play" && prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) &&
+        !(detectedCountry in CAMERA_BANNED && prefs.b(PreferenceKeys.CAMBANOBEY, true))
+    fun averageCamerasOn(): Boolean = BuildConfig.STORE != "play" && prefs.b(PreferenceKeys.AVGZONES, true)
+    fun reportAllowed(kind: String): Boolean = PlaySafetyPolicy.reportAllowed(BuildConfig.STORE == "play", kind)
 
     /**
      * Says that camera warnings have been switched off, the first time you're in a country that bans them, and never again for
@@ -5095,6 +5111,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
      * main Speed cameras switch being on doesn't (it was taken for a fault).
      */
     private fun noteCameraBan() {
+        if (BuildConfig.STORE == "play") return
         val cc = detectedCountry
         val name = CAMERA_BANNED[cc] ?: return
         if (!prefs.b(PreferenceKeys.CAMERA_WARNINGS, true) || (BuildConfig.STORE != "play" && !prefs.b(PreferenceKeys.CAMBANOBEY, true))) return
@@ -5116,6 +5133,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     /** The cameras shown and warned about: the ones around you plus the ones found along the route, within 10 km. */
     private fun mergeCams() {
+        if (!camerasOn()) { cameras = emptyList(); camsShown = emptyList(); map.setCameras(emptyList()); return }
         val here = fix?.pos
         val seen = HashSet<Long>()
         val out = ArrayList<LL>()
@@ -5292,10 +5310,11 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             val la = q.getOrNull(1)?.toDoubleOrNull(); val lo = q.getOrNull(2)?.toDoubleOrNull(); val t = q.getOrNull(3)?.toLongOrNull()
             if (k.isNotBlank() && la != null && lo != null && t != null && now - t < reportLife(k)) out += Report(k, LL(la, lo), t)
         }
-        return out
+        return out.filter { reportAllowed(it.kind) }
     }
 
     fun report(kind: String) {
+        if (!reportAllowed(kind)) return
         val p = fix?.pos
         if (p == null) { toast(L.t("Waiting for GPS"), 2500); return }
         val keep = reportsActive().takeLast(29)
@@ -5355,7 +5374,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     /** Every few km (or half an hour), the number-plate cameras within 10 km are looked up again, so the ones ahead are always there. */
     private fun checkAlpr(p: Fix) {
-        if (!prefs.b(PreferenceKeys.ALPR_CAMS, true)) {
+        if (BuildConfig.STORE == "play" || !prefs.b(PreferenceKeys.ALPR_CAMS, true)) {
             if (alprShown) { alprShown = false; map.setAlpr(emptyList()) }
             alprPos = null
             return
@@ -5369,7 +5388,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             val found = withContext(Dispatchers.IO) { Overpass.alpr(p.pos, 10_000) }
             // a failed lookup keeps the ones shown and tries again in a little while
             if (found == null) { alprPos = null; return@launch }
-            if (prefs.b(PreferenceKeys.ALPR_CAMS, true)) { map.setAlpr(found); alprShown = true }
+            if (BuildConfig.STORE != "play" && prefs.b(PreferenceKeys.ALPR_CAMS, true)) { map.setAlpr(found); alprShown = true }
         }
     }
 
@@ -6850,7 +6869,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         fun add(kind: String, off: Double, label: String) { val d = off - progress; if (d in -5.0..reach) out += RadarItem(kind, max(0.0, d), label) }
         if (camerasOn()) for ((_, off) in routeCams) add("camera", off, "Speed camera")
         for ((inc, off, _) in incMatches) add(if (inc.cat.contains("work", true)) "works" else "incident", off, incidentLabel(inc))
-        if (prefs.b(PreferenceKeys.AVGZONES, true)) for (a in pl.avg) add("avg", a.start, "Average speed check")
+        if (averageCamerasOn()) for (a in pl.avg) add("avg", a.start, "Average speed check")
         val school = RouteExtras.schoolTime(System.currentTimeMillis())
         for (h in pl.hz) when (h.poi.kind) {
             "bump" -> if (prefs.b(PreferenceKeys.BUMPS, true)) add("bump", h.off, "Speed bump")
@@ -7353,7 +7372,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             }
         }
         // speed bumps, schools and average speed checks: a window of the next 20 km, fetched again before you reach its end
-        val wantHz = prefs.b(PreferenceKeys.BUMPS, true) || prefs.b(PreferenceKeys.SCHOOLS, true) || prefs.b(PreferenceKeys.AVGZONES, true)
+        val wantHz = prefs.b(PreferenceKeys.BUMPS, true) || prefs.b(PreferenceKeys.SCHOOLS, true) || averageCamerasOn()
         // (a new route after a reroute is looked up again, but not more than once every 45 seconds)
         if (wantHz && !hzBusy && (progress + 6000.0 > hzWinEnd || (hzWinRoute !== r && now - hzLastAt > 45_000L)) && now > hzRetryAt && online()) {
             hzBusy = true; hzLastAt = now
@@ -7373,7 +7392,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
         // average speed checks: first the ones kept from earlier drives along this route (shown straight away, signal or not), then
         // a lookup of the next 30 km of their own, tried again after 20 seconds if the server is busy
-        if (prefs.b(PreferenceKeys.AVGZONES, true)) {
+        if (averageCamerasOn()) {
             if (avgCacheFor !== r) {
                 avgCacheFor = r
                 val whole = RouteExtras.line(r, progress, progress + 400_000.0, 2000.0, 220)
@@ -7425,7 +7444,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     // #280: route placement is asynchronous too; an old result must not repaint signs after a reroute.
                     if (route !== r || previewing) return@launch
                     placed = pl; placedSig = sig
-                    pushAvgZones(r, if (prefs.b(PreferenceKeys.AVGZONES, true)) pl.avg else emptyList())
+                    pushAvgZones(r, if (averageCamerasOn()) pl.avg else emptyList())
                     // zebra and other marked crossings on the route, painted on the road
                     map.setCrossings(if (prefs.b(PreferenceKeys.ZEBRAS, true)) pl.hz.filter { it.poi.kind == "crossing" && it.poi.name in setOf("zebra", "marked", "uncontrolled") }
                         .take(300).map { Triple(it.poi.pos, pointAt(r, it.off).second, it.poi.name == "zebra") } else emptyList())
@@ -7439,7 +7458,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         val sp = fix?.speed ?: 0.0
 
         // average speed check
-        if (prefs.b(PreferenceKeys.AVGZONES, true)) {
+        if (averageCamerasOn()) {
             val cur = pl.avg.firstOrNull { progress >= it.start && progress < it.end }
             if (cur != null) {
                 if (avgIn !== cur) {

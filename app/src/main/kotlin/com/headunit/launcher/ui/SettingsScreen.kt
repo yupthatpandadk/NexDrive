@@ -162,7 +162,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, o
         if (words.isEmpty()) emptyList() else settingsIndex.filter { r ->
             // (English and the chosen language both match, so "Sprache" and "language" find the same setting)
             val hay = (r.title + " " + L.t(r.title) + " " + r.sub + " " + r.group + " " + L.t(r.group) + " " + sections[r.section].title).lowercase()
-            words.all { hay.contains(it) }
+            (BuildConfig.STORE != "play" || r.title !in setOf("Donate", "Lock typing while driving", "Number-plate cameras", "Speed cameras", "Average speed checks", "Off where they're banned", "Speed camera size")) && words.all { hay.contains(it) }
         }.sortedBy { val t = it.title.lowercase() + " " + L.t(it.title).lowercase(); if (t.startsWith(words[0]) || L.t(it.title).lowercase().startsWith(words[0])) 0 else if (t.contains(words[0])) 1 else 2 }.take(40)
     }
     Row(Modifier.fillMaxSize().background(c.bg).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -493,14 +493,14 @@ private fun OnTheMapSection(prefs: Prefs, engine: NavEngine) {
     }
     SGroup(L.t("On your route")) {
         SToggle(prefs, L.t("Traffic lights"), "signals", true, if (prefs.b(PreferenceKeys.SIGNALS, true)) L.t("Only the ones on your route. Now: ") + engine.map.signalInfo() else null)
-        SToggle(prefs, L.t("Speed cameras and roadworks"), "hazardicons", true, L.t("Their icons on the map. The warnings are in Settings > Alerts"))
-        if (prefs.b("hazardicons", true)) SPercent(L.t("Speed camera size"), L.t("The red camera badge on the map"), prefs, PreferenceKeys.CAM_SIZE, 50, 350)
+        SToggle(prefs, if (BuildConfig.STORE == "play") androidx.compose.ui.res.stringResource(R.string.play_roadworks) else L.t("Speed cameras and roadworks"), "hazardicons", true, L.t("Their icons on the map. The warnings are in Settings > Alerts"))
+        if (BuildConfig.STORE != "play" && prefs.b("hazardicons", true)) SPercent(L.t("Speed camera size"), L.t("The red camera badge on the map"), prefs, PreferenceKeys.CAM_SIZE, 50, 350)
         SToggle(prefs, L.t("Zebra crossings"), "zebras", true, L.t("Crossings on your route painted on the road, with Belisha beacons at zebras (close in)"))
         SToggle(prefs, L.t("Stop signs"), PreferenceKeys.STOP_SIGNS, true, L.t("Stop signs on your route shown on the map, with a short chime before each one (where OpenStreetMap has them)"))
-        SToggle(prefs, L.t("Number-plate cameras"), PreferenceKeys.ALPR_CAMS, true, L.t("Flock and other automatic number-plate cameras mapped on OpenStreetMap. Shown on the map only, no alerts"))
+        if (BuildConfig.STORE != "play") SToggle(prefs, L.t("Number-plate cameras"), PreferenceKeys.ALPR_CAMS, true, L.t("Flock and other automatic number-plate cameras mapped on OpenStreetMap. Shown on the map only, no alerts"))
     }
     SGroup(L.t("3D street furniture")) {
-        SToggle(prefs, L.t("3D street lamps, traffic lights and cameras"), "furniture3d", true, L.t("Real-size 3D models with lit lamps and lights (Full 3D). Off: the simpler badges and blocks"))
+        SToggle(prefs, if (BuildConfig.STORE == "play") androidx.compose.ui.res.stringResource(R.string.play_furniture) else L.t("3D street lamps, traffic lights and cameras"), "furniture3d", true, L.t("Real-size 3D models with lit lamps and lights (Full 3D). Off: the simpler badges and blocks"))
         SToggle(prefs, L.t("Street lamps"), "lamps", true, if (prefs.b(PreferenceKeys.LAMPS, true)) L.t("Now: ") + engine.map.lampInfo() else null)
         if (prefs.b(PreferenceKeys.LAMPS, true)) SSlider(L.t("Street lamp spacing"), prefs.s(PreferenceKeys.LAMPGAP, "40").toFloatOrNull() ?: 40f, 15f..120f, " m", reset = 40f) { prefs.put(PreferenceKeys.LAMPGAP, it.toString()) }
     }
@@ -828,7 +828,7 @@ private fun AlertsSection(prefs: Prefs, engine: NavEngine) {
         SToggle(prefs, L.t("Upcoming speed limits"), PreferenceKeys.NEXT_LIMIT, true, L.t("The next limit on your route, as a sign on the map where it changes and a small one by your limit sign with how far it is, from about half a mile away"))
         SToggle(prefs, L.t("Show estimated limits"), "limitest", false, L.t("Where no limit is mapped, show the usual one for that kind of road (greyed out). Off shows no sign instead of a guess"))
     }
-    SGroup(L.t("Cameras")) {
+    if (BuildConfig.STORE != "play") SGroup(L.t("Cameras")) {
         SToggle(prefs, L.t("Speed cameras"), "cameras", true, L.t("Spoken and on-screen warnings as you come up to one"))
         if (BuildConfig.STORE != "play" && prefs.b(PreferenceKeys.CAMERA_WARNINGS, true)) SToggle(prefs, L.t("Off where they're banned"), "cambanobey", true, L.t("France, Germany and Switzerland don't allow camera warnings, so they switch off there by themselves"))
         SToggle(prefs, L.t("Average speed checks"), "avgzones", true, L.t("Shows your average against the limit"))
@@ -1385,7 +1385,7 @@ private fun WhileDrivingSection(prefs: Prefs) {
         SToggle(prefs, L.t("Fewer buttons while driving"), "drivesimple", true)
         if (android.os.Build.VERSION.SDK_INT >= 26) SToggle(prefs, L.t("Picture in picture"), PreferenceKeys.PIP, true, L.t("On a phone, on a route: going to the home screen or another app keeps the map, the next turn and the time left in a small window"))
         SToggle(prefs, L.t("Clock on the map"), PreferenceKeys.CLOCK_MAP, false, L.t("The time, with the speedometer. Handy when the head unit's status bar is covered"))
-        SToggle(prefs, L.t("Lock typing while driving"), "drivelock", true, L.t("Voice search still works"))
+        if (BuildConfig.STORE != "play") SToggle(prefs, L.t("Lock typing while driving"), "drivelock", true, L.t("Voice search still works"))
         SToggle(prefs, L.t("Media controls"), PreferenceKeys.MEDIA_BAR, false, L.t("Back, play / pause and next at the bottom of the screen while music or radio plays on this device, from any app"))
         if (prefs.b(PreferenceKeys.MEDIA_BAR, false) && com.headunit.launcher.MediaNow.songInfoPossible) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1552,6 +1552,40 @@ private fun KeysSection(prefs: Prefs, engine: NavEngine) {
     }
 }
 
+@Composable
+private fun PrivacyControls(prefs: Prefs, engine: NavEngine) {
+    val context = LocalContext.current
+    var confirm by remember { mutableStateOf(false) }
+    val safe = engine.route == null && !com.headunit.launcher.RouteSync.phoneRestricted
+    SGroup(context.getString(R.string.privacy_controls)) {
+        SItem(context.getString(R.string.privacy_history), context.getString(R.string.privacy_history_desc)) {
+            if (safe) SButton(context.getString(R.string.privacy_delete), danger = true) { confirm = true }
+        }
+        SItem(context.getString(R.string.privacy_all_data), context.getString(R.string.privacy_all_data_desc)) {
+            if (safe) SButton(L.t("Open")) { openSystemSettings(context, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName)) }
+        }
+        SItem(context.getString(R.string.privacy_support_delete), "yupthatpanda@gmail.com") {
+            if (safe) SButton(context.getString(R.string.privacy_email)) {
+                try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:yupthatpanda@gmail.com"))) } catch (_: Exception) { }
+            }
+        }
+    }
+    if (confirm && safe) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(context.getString(R.string.privacy_history)) },
+        text = { Text(context.getString(R.string.privacy_delete_confirm)) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            if (engine.route == null && !com.headunit.launcher.RouteSync.phoneRestricted) {
+                engine.forgetResume()
+                com.headunit.launcher.DataRetention.clearHistory(context, prefs)
+                engine.toast(context.getString(R.string.privacy_deleted))
+            }
+            confirm = false
+        }) { Text(context.getString(R.string.privacy_delete)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = false }) { Text(context.getString(android.R.string.cancel)) } }
+    )
+}
+
 // ------------------------------------------------------------------ About & backup
 
 @Composable
@@ -1582,6 +1616,7 @@ private fun AboutSection(prefs: Prefs, engine: NavEngine) {
         }
         SItem(L.t("Setup"), L.t("Go through the first-run steps again: map key, home and work, offline maps, permissions")) { SButton(L.t("Run setup")) { prefs.put(PreferenceKeys.SETUP_DONE, false); prefs.put(PreferenceKeys.FORCESETUP, true) } }
     }
+    if (BuildConfig.STORE == "play") PrivacyControls(prefs, engine)
     SGroup(L.t("Permissions"), footer = L.t("While a route is running, guidance carries on when you switch apps and a notification shows. Allow notifications so it can appear.")) {
         val hasLoc = ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         SItem(L.t("Location"), if (hasLoc) L.t("Allowed") else L.t("Not allowed: navigation needs it")) {

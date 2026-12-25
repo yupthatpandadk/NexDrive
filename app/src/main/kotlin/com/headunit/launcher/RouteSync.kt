@@ -21,6 +21,14 @@ object RouteSync {
     var carOn by androidx.compose.runtime.mutableStateOf(false)
         private set
 
+    // CarConnection is independent of the map engine (including the parked-only permission screen).
+    // Sessions cover the interval before the first host connection update.
+    var projectionActive by androidx.compose.runtime.mutableStateOf(false)
+    private var carSessions by androidx.compose.runtime.mutableStateOf(0)
+    val phoneRestricted: Boolean get() = projectionActive || carSessions > 0 || carOn
+    fun sessionOpened() { carSessions++ }
+    fun sessionClosed() { carSessions = (carSessions - 1).coerceAtLeast(0) }
+
     /** The car engine is the authority for passenger edits; never edit a stale phone-side trip. */
     var connectedCar by androidx.compose.runtime.mutableStateOf<NavEngine?>(null)
         private set

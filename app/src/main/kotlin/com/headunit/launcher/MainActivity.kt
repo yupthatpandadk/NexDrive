@@ -28,13 +28,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var map: MapBinding
     private lateinit var engine: NavEngine
 
+    private var initialPermissionsRequested = false
     private val perm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     private fun hasLocation() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** A route is being followed (not just previewed) or the demo drive is on, so guidance should carry on when another app is in front. */
-    private fun guiding() = (engine.route != null && !engine.previewing) || engine.simMode != 0
+    private fun guiding() = (engine.route != null && !engine.previewing) || (BuildConfig.STORE != "play" && engine.simMode != 0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
         val safeLevel = try { safeStart(boot, prefs) } catch (e: Throwable) { 0 }
         // the whole head unit restarting while the app was open (which nothing above can see): after two, safer drawing
         val sessionStep = try { SessionWatch.onStartup(applicationContext, prefs) } catch (e: Throwable) { 0 }
+        DataRetention.prune(applicationContext, prefs)
         // the Mapbox token (built in, or from Settings), before the map is made
         val tok = MapboxRest.token(prefs)
         try { prefs.migrateToMapbox() } catch (e: Throwable) { }
@@ -122,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 .distinctUntilChanged()
                 .collect { to ->
                     if (to != null && hasLocation()) NavService.start(applicationContext, "Navigating to $to")
-                    else if (to == null && !RouteSync.carConnected()) {
+                    else if (to == null && !RouteSync.anyGuiding() && (BuildConfig.STORE == "play" || !RouteSync.carConnected())) {
                         // (not while Android Auto is showing the map: its location service is the same one, and stays on)
                         NavService.stop(applicationContext)
                         // the route ended (arrived or cancelled) while another app was in front: GPS can rest too
@@ -152,12 +154,25 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState == null) handleShared(intent)
 
+        if (BuildConfig.STORE == "play") {
+            // Wait for the official host-connection state, including when the car has no engine yet.
+            androidx.car.app.connection.CarConnection(this).type.observe(this) { type ->
+                RouteSync.projectionActive = type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_PROJECTION
+                if (RouteSync.phoneRestricted) PlayPrivacy.dismissDisclosure()
+                else if (type == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_NOT_CONNECTED) requestInitialPermissions()
+            }
+        } else requestInitialPermissions()
+    }
+
+    private fun requestInitialPermissions() {
+        if (initialPermissionsRequested || (BuildConfig.STORE == "play" && RouteSync.phoneRestricted)) return
+        initialPermissionsRequested = true
         val wanted = arrayListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
         val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
             if (BuildConfig.STORE == "play" && missing.any { it == Manifest.permission.ACCESS_FINE_LOCATION || it == Manifest.permission.ACCESS_COARSE_LOCATION }) {
-                PlayPrivacy.explainLocation(this) { perm.launch(missing.toTypedArray()) }
+                PlayPrivacy.explainLocation(this) { if (!RouteSync.phoneRestricted) perm.launch(missing.toTypedArray()) }
             } else perm.launch(missing.toTypedArray())
         }
     }
@@ -270,12 +285,14 @@ class MainActivity : ComponentActivity() {
 
     /** A destination shared from another app (a Google Maps link, a geo: link or an address). */
     private fun handleShared(i: android.content.Intent?) {
+        if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) return
         val text = ExternalLinks.textOf(i) ?: return
         lifecycleScope.launch {
             val t = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ExternalLinks.parse(text) } } catch (e: Exception) { null }
             // wait (briefly) for a first position so the route can start from where you are
             var n = 0
             while (t?.pos != null && engine.fix == null && n < 20) { kotlinx.coroutines.delay(500); n++ }
+            if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) return@launch
             if (t != null) engine.openShared(t) else engine.toast("Couldn't read a place from that", 3500)
         }
     }
@@ -287,7 +304,7 @@ class MainActivity : ComponentActivity() {
         // back in front: look for a new version and new map data
         engine.onOpened()
         // after the permission dialog closes, wait a beat so the UI is settled before starting GPS
-        if (hasLocation()) window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) engine.startLocation() }, 400)
+        if (hasLocation()) window.decorView.postDelayed({ if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) engine.startLocation() }, 400)
         // the daily automatic backup, if it's on and due (a minute in, once the start's heavy work is done; its own thread)
         window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) try { Backup.maybeRun(applicationContext, engine.prefs) } catch (e: Throwable) { } }, 60_000L)
     }

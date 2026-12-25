@@ -53,15 +53,16 @@ internal fun CarConnectedScreen(engine: NavEngine, onShowMap: () -> Unit, onSett
     val car = RouteSync.connectedCar
     val trip = car ?: engine
     val guiding = trip.driving()
+    val play = com.headunit.launcher.BuildConfig.STORE == "play"
     val e = trip.eta
     var editing by remember(car) { mutableStateOf(false) }
     var consent by remember(car) { mutableStateOf(false) }
 
-    if (editing && car != null && car.driving()) {
+    if (!play && editing && car != null && car.driving()) {
         PassengerStopsScreen(engine, car, onClose = { editing = false })
         return
     }
-    if (consent && car != null && car.driving()) {
+    if (!play && consent && car != null && car.driving()) {
         AlertDialog(
             onDismissRequest = { consent = false },
             title = { Text(L.t("Passenger route editor")) },
@@ -89,15 +90,16 @@ internal fun CarConnectedScreen(engine: NavEngine, onShowMap: () -> Unit, onSett
                         ImmStat(Geo.fmtDist(e.dist, trip.imperial), L.t("to go"), c.text)
                     }
                 }
-                ImmPill(L.t("End route"), { trip.endRoute() }, icon = Icons.Rounded.Close)
+                if (!play) ImmPill(L.t("End route"), { trip.endRoute() }, icon = Icons.Rounded.Close)
             } else {
-                Text(L.t("Pick where to go on the car screen, or share a place to NexDrive from any app and it appears there."),
+                Text(if (play) androidx.compose.ui.res.stringResource(com.headunit.launcher.R.string.car_phone_locked) else L.t("Pick where to go on the car screen, or share a place to NexDrive from any app and it appears there."),
                     color = c.sub, fontSize = 15.sp, textAlign = TextAlign.Center)
             }
-            if (car != null && car.driving()) {
+            if (play && guiding && e != null) Text(androidx.compose.ui.res.stringResource(com.headunit.launcher.R.string.car_phone_locked), color = c.sub, fontSize = 15.sp, textAlign = TextAlign.Center)
+            if (!play && car != null && car.driving()) {
                 ImmPill(L.t("Passenger route editor"), { consent = true }, icon = Icons.Rounded.AddLocationAlt, filled = true)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!play) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ImmPill(L.t("Show the map here"), onShowMap, icon = Icons.Rounded.Map)
                 ImmPill(L.t("Settings"), onSettings, icon = Icons.Rounded.Settings)
             }

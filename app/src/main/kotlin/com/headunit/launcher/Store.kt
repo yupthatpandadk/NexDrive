@@ -18,18 +18,30 @@ class PlaceStore(private val prefs: Prefs) {
         return try { dec(JSONObject(s)) } catch (e: Exception) { null }
     }
 
+    private fun isHistory(key: String) = key == PreferenceKeys.PLACES_RECENT || key == PreferenceKeys.PLACES_SEEN
+
     private fun readList(key: String): List<Place> {
         val s = prefs.s(key, "")
         if (s.isBlank()) return emptyList()
         return try {
             val a = JSONArray(s)
-            (0 until a.length()).mapNotNull { try { dec(a.getJSONObject(it)) } catch (e: Exception) { null } }
+            (0 until a.length()).mapNotNull { try { val o = a.getJSONObject(it); if (isHistory(key) && !DataRetention.keep(o.optLong("at"))) null else dec(o) } catch (e: Exception) { null } }
         } catch (e: Exception) { emptyList() }
     }
 
-    private fun writeList(key: String, list: List<Place>) {
+    private fun writeList(key: String, list: List<Place>, refreshed: Place? = null) {
         val a = JSONArray()
-        list.forEach { a.put(enc(it)) }
+        val previous = if (isHistory(key)) try { JSONArray(prefs.s(key, "[]")) } catch (_: Exception) { JSONArray() } else JSONArray()
+        list.forEach { place ->
+            val o = enc(place)
+            if (isHistory(key)) {
+                val at = if (refreshed != null && same(place, refreshed)) System.currentTimeMillis() else
+                    (0 until previous.length()).mapNotNull { i ->
+                        try { previous.getJSONObject(i).takeIf { same(dec(it), place) }?.optLong("at") } catch (_: Exception) { null }
+                    }.firstOrNull() ?: 0L
+                if (DataRetention.keep(at)) a.put(o.put("at", at))
+            } else a.put(o)
+        }
         prefs.put(key, a.toString())
     }
 
@@ -185,9 +197,9 @@ class PlaceStore(private val prefs: Prefs) {
     /** Forgets recent destinations and the places remembered for searching without signal. */
     fun clearHistory() { prefs.put(PreferenceKeys.PLACES_RECENT, ""); prefs.put(PreferenceKeys.PLACES_SEEN, "") }
     fun addRecent(p: Place) {
-        writeList("places_recent", (listOf(p) + recents().filterNot { same(it, p) }).take(8))
+        writeList("places_recent", (listOf(p) + recents().filterNot { same(it, p) }).take(8), refreshed = p)
         // everywhere you have routed to is also kept for searching without signal
-        writeList("places_seen", (listOf(p) + readList("places_seen").filterNot { same(it, p) }).take(600))
+        writeList("places_seen", (listOf(p) + readList("places_seen").filterNot { same(it, p) }).take(600), refreshed = p)
     }
 
     /** Search over saved, favourite and previously used places only: works without any signal. */
@@ -220,7 +232,7 @@ class TripStore(private val prefs: Prefs) {
             (0 until a.length()).mapNotNull {
                 try {
                     val o = a.getJSONObject(it)
-                    Trip(o.getLong("s"), o.getLong("e"), o.getDouble("d"), o.getLong("m"), o.getDouble("v"), o.optString("t"))
+                    if (!DataRetention.keep(o.optLong("e"))) null else Trip(o.getLong("s"), o.getLong("e"), o.getDouble("d"), o.getLong("m"), o.getDouble("v"), o.optString("t"))
                 } catch (e: Exception) { null }
             }
         } catch (e: Exception) { emptyList() }

@@ -63,6 +63,7 @@ import androidx.car.app.validation.HostValidator
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -74,6 +75,7 @@ import com.headunit.launcher.locatorSpec
 import com.headunit.launcher.mapDetail
 import com.headunit.launcher.NavEngine
 import com.headunit.launcher.NavService
+import com.headunit.launcher.RouteSync
 import com.headunit.launcher.Place
 import com.headunit.launcher.Prefs
 import com.headunit.launcher.R
@@ -250,6 +252,17 @@ class CarNavSession : Session() {
 
     override fun onCreateScreen(intent: Intent): Screen {
         holder = CarHolder(carContext)
+        RouteSync.sessionOpened()
+        if (BuildConfig.STORE == "play") com.headunit.launcher.PlayPrivacy.dismissDisclosure()
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                holder.engine?.let { it.appVisible = true; if (CarLocationPermissionScreen.hasPreciseLocation(carContext)) it.startLocation() }
+            }
+            override fun onStop(owner: LifecycleOwner) {
+                holder.engine?.let { e -> e.appVisible = false; if (BuildConfig.STORE == "play" && !e.driving()) e.stopLocation() }
+            }
+            override fun onDestroy(owner: LifecycleOwner) { RouteSync.sessionClosed() }
+        })
         // Retain a destination sent by Android Auto until permission and the map are ready.
         if (pendingNav == null && intent.action == CarContext.ACTION_NAVIGATE) pendingNav = intent
         if (BuildConfig.STORE == "play" && !CarLocationPermissionScreen.hasPreciseLocation(carContext)) {
@@ -327,6 +340,7 @@ class CarNavSession : Session() {
     private fun startEngine(map: MapBinding) {
         val app = carContext.applicationContext
         val prefs = Prefs(app)
+        com.headunit.launcher.DataRetention.prune(app, prefs)
         map.setTheme("immersive")
         map.setArrowScale((prefs.s(PreferenceKeys.ARROW_PERCENT, "240").toIntOrNull() ?: 240) / 100f)
         // the same map look and locator as on the phone, your own picture included (it's read from the same app's files; with
@@ -363,6 +377,7 @@ class CarNavSession : Session() {
         val engine = NavEngine(app, prefs, map)
         // the car screen does the talking while it's connected, and shares the trip with the phone
         engine.isCar = true
+        engine.appVisible = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         ClusterLink.engine = engine
         // (the app's own short messages don't show on the car screen: a tapped number-plate camera says what it is with Android Auto's)
         map.onAlprTap = { who -> try { androidx.car.app.CarToast.makeText(carContext, L.t("Number-plate camera") + (if (who.isNotBlank()) " · $who" else ""), androidx.car.app.CarToast.LENGTH_SHORT).show() } catch (e: Exception) { } }
@@ -398,7 +413,9 @@ class CarNavSession : Session() {
                 val sensors = carContext.getCarService(CarHardwareManager::class.java).carSensors
                 val listener = OnCarDataAvailableListener<CarHardwareLocation> { data ->
                     val value = data.location
-                    if (value.status == CarValue.STATUS_SUCCESS) value.value?.let { holder.engine?.onCarLocation(it) }
+                    if (value.status == CarValue.STATUS_SUCCESS) value.value?.let { location ->
+                        holder.engine?.let { e -> if (BuildConfig.STORE != "play" || e.appVisible || e.driving()) e.onCarLocation(location) }
+                    }
                 }
                 sensors.addCarHardwareLocationListener(CarSensors.UPDATE_RATE_NORMAL, androidx.core.content.ContextCompat.getMainExecutor(carContext), listener)
                 carSensors = sensors
@@ -408,7 +425,7 @@ class CarNavSession : Session() {
         // the location service runs the whole time the map is on Android Auto, not only during a route: without it, driving with
         // no route and the phone locked, Android could hold back location updates, and the arrow froze or stayed where the drive
         // began, such as at home (timblr1989, #214)
-        try { NavService.start(carContext.applicationContext, L.t("Android Auto")) } catch (e: Exception) { }
+        if (BuildConfig.STORE != "play") try { NavService.start(carContext.applicationContext, L.t("Android Auto")) } catch (e: Exception) { }
         mapScreen?.start()
         // asked for a destination before the map was up (Android Auto opened the app for it)
         pendingNav?.let { pendingNav = null; takeNav(it) }
@@ -732,8 +749,12 @@ class MapScreen(carContext: CarContext, private val holder: CarHolder) : Screen(
                     try { NavService.start(holder.carContext.applicationContext, L.t("Navigating to {0}", e.dest?.name ?: L.t("your destination"))) } catch (x: Exception) { }
                 } else {
                     nav?.navigationEnded()
-                    // (the location service stays on while the map is on Android Auto, back to its plain wording)
-                    try { NavService.start(holder.carContext.applicationContext, L.t("Android Auto")) } catch (x: Exception) { }
+                    if (BuildConfig.STORE == "play") {
+                        if (!RouteSync.anyGuiding()) NavService.stop(holder.carContext.applicationContext)
+                        if (!e.appVisible) e.stopLocation()
+                    } else {
+                        try { NavService.start(holder.carContext.applicationContext, L.t("Android Auto")) } catch (x: Exception) { }
+                    }
                 }
             } catch (x: Exception) { }
         }
@@ -1379,7 +1400,7 @@ class ReportScreen(carContext: CarContext, private val holder: CarHolder) : Scre
             Triple("mobilecam", L.t("Mobile camera"), R.drawable.ic_car_mobilecam to 0xFF8AB4F8.toInt()),
         )
         val list = ItemList.Builder()
-        for ((kind, label, ic) in kinds) list.addItem(
+        for ((kind, label, ic) in kinds.filter { holder.engine?.reportAllowed(it.first) ?: (it.first !in setOf("police", "mobilecam")) }) list.addItem(
             GridItem.Builder().setTitle(label).setImage(rowIcon(carContext, ic.first, ic.second), GridItem.IMAGE_TYPE_LARGE)
                 .setOnClickListener { send(kind) }.build()
         )

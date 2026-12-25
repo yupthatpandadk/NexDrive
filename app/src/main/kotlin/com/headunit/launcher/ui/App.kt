@@ -85,6 +85,8 @@ internal fun recommendedMainUiScale(widthDp: Int, heightDp: Int): Int {
 fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { TextSides {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var whatsNewVisible by remember { mutableStateOf(false) }
+    var whatsNewManual by remember { mutableStateOf(false) }
+    val playPhoneRestricted = com.headunit.launcher.BuildConfig.STORE == "play" && com.headunit.launcher.RouteSync.phoneRestricted
     var whatsNewNotes by remember { mutableStateOf("") }
     val installedVersion = com.headunit.launcher.BuildConfig.VERSION_NAME
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -108,6 +110,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
     LaunchedEffect(WhatsNewCard.reopen) {
         if (!WhatsNewCard.reopen) return@LaunchedEffect
         WhatsNewCard.reopen = false
+        whatsNewManual = true
         val saved = prefs.s(PreferenceKeys.WHATS_NEW_LAST_NOTES, "")
         whatsNewNotes = saved
         whatsNewVisible = true
@@ -366,17 +369,19 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
             BackHandler(enabled = !settings) { findActivity(hostCtx)?.moveTaskToBack(true) }
 
             // while the car screen is connected the phone shows a brief trip screen instead of a second map (unless asked for)
-            val carOn = com.headunit.launcher.RouteSync.carOn
+            val carOn = com.headunit.launcher.RouteSync.carOn || playPhoneRestricted
             var phoneMap by remember { mutableStateOf(false) }
-            LaunchedEffect(carOn) { if (!carOn) phoneMap = false }
+            LaunchedEffect(carOn, playPhoneRestricted) { if (!carOn || playPhoneRestricted) phoneMap = false; if (playPhoneRestricted) settings = false }
             // the phone's engine leaves speed limit, camera and traffic lookups to the car while the phone isn't showing its map
-            val mapShown = !carOn || phoneMap || settings
+            val mapShown = !playPhoneRestricted && (!carOn || phoneMap || settings)
             androidx.compose.runtime.SideEffect { engine.showingMap = mapShown }
             Box(Modifier.fillMaxSize().background(c.bg)) {
                 // first run: a short setup before the map (existing installs that are already set up skip it)
                 LaunchedEffect(Unit) { if (prefs.s(PreferenceKeys.PLACE_HOME, "").isNotBlank() || prefs.s(PreferenceKeys.HABITS, "").isNotBlank()) prefs.put(PreferenceKeys.SETUP_DONE, true) }
                 val setupDone = !prefs.b(PreferenceKeys.FORCESETUP, false) && (prefs.b(PreferenceKeys.SETUP_DONE, false) || prefs.s(PreferenceKeys.PLACE_HOME, "").isNotBlank() || prefs.s(PreferenceKeys.HABITS, "").isNotBlank())
-                if (!setupDone) {
+                if (playPhoneRestricted) {
+                    CarConnectedScreen(engine, onShowMap = {}, onSettings = {})
+                } else if (!setupDone) {
                     // (setup asks for the key itself)
                     LaunchedEffect(Unit) { prefs.put(PreferenceKeys.MAPBOX_PROMPT, false) }
                     SetupScreen(prefs, engine) { settings = false }
@@ -438,6 +443,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                     LaunchedEffect(Unit) { back.animateTo(0f, androidx.compose.animation.core.tween(320)) }
                     if (back.value > 0.01f) Box(Modifier.fillMaxSize().bleedCutout(prefs.b(PreferenceKeys.FULLSCREEN, true)).graphicsLayer { alpha = back.value }.background(c.bg))
                 }
+                if (!playPhoneRestricted) {
                 // once, after updating from the old map: what the Mapbox key adds, and where to paste it
                 // ...and any time the map can't show for want of a working key (missing, half pasted, or turned down by Mapbox): the blank
                 // map with only stars on it looked broken, and the short message about it was easy to miss. "Later" puts it off until the
@@ -525,6 +531,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -533,7 +540,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
         prefs.put(PreferenceKeys.PLAY_INVITE, if (how == InviteClose.LATER) (System.currentTimeMillis() + 3L * 24 * 3600_000L).toString() else "never")
         playInviteVisible = false
     }
-    if (whatsNewVisible) {
+    if (whatsNewVisible && !PipUi.on && !playPhoneRestricted && engine.canOfferAppUpdate(automatic = !whatsNewManual)) {
         // Follow the app's active day/night palette so the update card stays readable in both modes.
         val updatePalette = if (dark) DarkVw else LightVw
         val updateHeader = if (updatePalette.dark) Color(0xFF203B62) else Color(0xFFDCEBFF)
@@ -551,6 +558,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
             prefs.put(PreferenceKeys.WHATS_NEW_SEEN_VERSION, installedVersion)
             prefs.put(PreferenceKeys.WHATS_NEW_SHOWN, com.headunit.launcher.Updater.markNotesShown(whatsNewNotes, prefs.s(PreferenceKeys.WHATS_NEW_SHOWN, "")))
             whatsNewVisible = false
+            whatsNewManual = false
         }
         androidx.compose.ui.window.Dialog(onDismissRequest = dismissWhatsNew,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !wideCard)) {

@@ -14,7 +14,7 @@ class HabitStore(private val prefs: Prefs) {
         if (s.isBlank()) return emptyList()
         return try {
             val a = JSONArray(s)
-            (0 until a.length()).map { val o = a.getJSONObject(it); Rec(o.getString("n"), o.optString("s"), o.getDouble("a"), o.getDouble("o"), o.getLong("t")) }
+            (0 until a.length()).map { val o = a.getJSONObject(it); Rec(o.getString("n"), o.optString("s"), o.getDouble("a"), o.getDouble("o"), o.getLong("t")) }.filter { DataRetention.keep(it.t) }
         } catch (e: Exception) { emptyList() }
     }
 

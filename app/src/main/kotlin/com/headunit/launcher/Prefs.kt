@@ -468,7 +468,11 @@ class Prefs(ctx: Context) {
     private companion object {
         val LOCK = Any()
         /** The API keys: only in a backup when asked for. */
-        val SECRET_KEYS = setOf(PreferenceKeys.API_KEY, PreferenceKeys.MAPBOX_TOKEN, PreferenceKeys.GOOGLE_API_KEY, PreferenceKeys.METOFFICE_KEY)
+        val SECRET_KEYS = setOf(PreferenceKeys.API_KEY, PreferenceKeys.MAPBOX_TOKEN, PreferenceKeys.GOOGLE_API_KEY,
+            PreferenceKeys.METOFFICE_KEY, PreferenceKeys.FFID, PreferenceKeys.FFSECRET, PreferenceKeys.TANKERKOENIG_KEY,
+            PreferenceKeys.NSW_FUEL_KEY, PreferenceKeys.NSW_FUEL_SECRET)
+        // Pairing grants access to destinations sent between devices: never export or restore it.
+        val LOCAL_LINK_KEYS = setOf(PreferenceKeys.LINK_CODE, PreferenceKeys.LINK_ROLE, PreferenceKeys.LINK_LAST)
         var RAW: HashMap<String, String>? = null
         val STATES = HashMap<String, MutableState<String?>>()
     }
@@ -486,7 +490,7 @@ class Prefs(ctx: Context) {
      */
     fun exportJson(includeKeys: Boolean = false): String = synchronized(LOCK) {
         val o = JSONObject()
-        raw.forEach { (k, v) -> if (includeKeys || k !in SECRET_KEYS) o.put(k, v) }
+        raw.forEach { (k, v) -> if (k !in LOCAL_LINK_KEYS && (includeKeys || k !in SECRET_KEYS)) o.put(k, v) }
         o.toString(2)
     }
 
@@ -505,10 +509,11 @@ class Prefs(ctx: Context) {
             val text0 = if (value == JSONObject.NULL) "" else value.toString()
             // API keys are restored when the backup has them (it was made with "Include API keys"); an empty one in the file
             // never wipes a key that's already set here
-            if (k in SECRET_KEYS && text0.isBlank()) continue
+            if (k in LOCAL_LINK_KEYS || (k in SECRET_KEYS && text0.isBlank())) continue
             pending[k] = text0
         }
         pending.forEach { (k, v) -> put(k, v) }
+        DataRetention.prunePrefs(this)
         return pending.size
     }
 

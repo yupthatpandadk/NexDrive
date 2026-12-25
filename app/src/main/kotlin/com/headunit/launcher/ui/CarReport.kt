@@ -70,7 +70,7 @@ internal fun CarReportPanel(engine: NavEngine, modifier: Modifier = Modifier) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tile("police", Icons.Rounded.LocalPolice, L.t("Police"), Color(0xFF1E66F5), Color.White, Modifier.weight(1f))
+            if (engine.reportAllowed("police")) tile("police", Icons.Rounded.LocalPolice, L.t("Police"), Color(0xFF1E66F5), Color.White, Modifier.weight(1f))
             tile("accident", Icons.Rounded.CarCrash, L.t("Crash"), Color(0xFFD93B3B), Color.White, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,7 +79,7 @@ internal fun CarReportPanel(engine: NavEngine, modifier: Modifier = Modifier) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tile("traffic", Icons.Rounded.Traffic, L.t("Traffic jam"), Color(0xFFB01C2E), Color.White, Modifier.weight(1f))
-            tile("mobilecam", Icons.Rounded.CameraAlt, L.t("Mobile camera"), Color(0xFF1E66F5), Color.White, Modifier.weight(1f))
+            if (engine.reportAllowed("mobilecam")) tile("mobilecam", Icons.Rounded.CameraAlt, L.t("Mobile camera"), Color(0xFF1E66F5), Color.White, Modifier.weight(1f))
         }
     }
 }

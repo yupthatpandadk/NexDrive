@@ -51,7 +51,7 @@ Use the actual uploaded release and its merged manifest, runtime traffic and SDK
 | Microphone | Optional voice recognition; verify speech provider's audio processing. |
 | Notification access | Optional media metadata only; no notification content uploaded. |
 | Diagnostics | Local diagnostics, optional email feedback. Exports/share links and backups are user-directed. Verify all SDKs' telemetry, not just first-party code. |
-| Foreground service | Manifest declares `location`; navigation and an active Android Auto map need location while screen is off. Complete FGS declaration and provide a video demonstrating initiation, notification and stopping/canceling navigation/disconnection. No `ACCESS_BACKGROUND_LOCATION` is requested by app manifests; confirm merged manifest. |
+| Foreground service | Manifest declares `location`; active guidance uses location while the screen is off; the Play edition stops the location foreground service when guidance ends. Complete FGS declaration and provide a video demonstrating initiation, notification and stopping/canceling navigation/disconnection. No `ACCESS_BACKGROUND_LOCATION` is requested by app manifests; confirm merged manifest. |
 | Advertising / payments | No advertising in current app; Play subscription code is disabled while KEY_SERVER is blank. Verify current behavior and Play Billing/SDK declarations. |
 | Accounts / age rating | No NexDrive account; account deletion requirements differ if accounts are added. Choose actual target audience and complete content rating honestly. |
 
@@ -64,7 +64,7 @@ The Play flavor uses trusted Android Auto hosts and official navigation template
 - Search, pick route, route preview, start, reroute, stop, add stop, return from settings, lane image, turn/ETA update and notification.
 - Parked/during-driving template restrictions, touch and rotary operation, night mode, narrow and wide display, cluster and phone screen safety.
 - No external package installation, donation link, sideload instructions or unapproved purchase functionality in the Play edition.
-- Offline maps, loss of GPS/network, permission changes, cancellation/disconnect, and data removal. Check local speed-camera and ALPR feature restrictions for **every** distribution country; the existing camera-ban list is not a comprehensive legal assessment.
+- Offline maps, loss of GPS/network, permission changes, cancellation/disconnect, and data removal. Play disables enforcement-camera, average-check and ALPR features rather than relying on an incomplete country list. Re-enable only after a jurisdiction and policy review.
 
 ## 5. License and publishing
 
@@ -85,13 +85,8 @@ Official references:
 Main-branch builds with `[play-unsigned]` in the head commit message create an explicitly **UNSIGNED** Play app bundle after the Play compile/test checks. Other main-branch pushes only compile/test. This file is not upload-ready. The workflow can also be dispatched with `build_unsigned_bundle` and the desired unused version code. Use a user-controlled dedicated Google Play upload key, never the committed test key. Sign the extracted AAB locally using JDK `jarsigner` and verify the result and upload-certificate fingerprint before uploading it in Play Console. Keep a secure backup of the upload key and password outside GitHub; never put the keystore or password in source, logs, or artifacts. The separate signed CI workflow requires the existing four dedicated GitHub Actions secrets and remains available.
 
 
-### Handset passenger route editing
+### Phone interaction and retention
 
-The phone's connected-trip screen now offers a manually opened **Passenger route editor** during active Android Auto guidance. It presents a safety notice on the handset itself. Drivers must use it only when safely parked. There is no passenger detection, no new Android Auto keyboard mode, no request from the head unit to interact with the phone, and no new service/account/permissions. The paired phone can search addresses and categories along the current car route; the car's engine commits the ordered stops only after recalculation succeeds.
+The Play edition locks phone editing while Android Auto is connected, even if a passenger is present: the app cannot reliably distinguish driver from passenger. Use host-provided search and stop controls subject to host driving restrictions. Verify that phone dialogs and settings disappear on connection, and return only after disconnection. Verify that active guidance continues and the foreground location notification ends when guidance ends.
 
-Manual review (Android Auto DHU with mock location or a parked vehicle operated safely):
-- Grant location while safely parked, then start a navigation route. Open the paired phone's passenger editor independently; verify the car remains on guidance and its native keyboard constraints are unchanged.
-- Search a street address on the phone and add it. Find a charging station or food along the route, add it, reorder the stops, then select **Update route**. Verify the car recalculates through the stops in that order while preserving the original destination and the next maneuver and ETA refresh.
-- Remove a stop and apply; confirm the stop list on the phone and the head unit agree. Disconnect and reconnect after a stop has been passed; verify the completed stop is not added again.
-- Simulate loss of connectivity with no usable offline route. Confirm the old guidance remains active, the draft is not silently applied or queued, and the passenger receives a failure message.
-- Change the trip or reach a stop while a draft is open; verify old edits cannot overwrite the current stop list. Verify Google Play's VI-1 parked-only permission flow independently.
+Test Settings > About & backup > Privacy and data, including manual history deletion and the Android app-storage deletion path. Automatically recorded local history expires after 90 days on use. Do not select automatic deletion of all collected data within 90 days in Data safety: external providers and user-created exports have independent retention. Verify the policy and form against actual behavior.

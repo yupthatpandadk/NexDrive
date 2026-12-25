@@ -5,7 +5,7 @@
     <string name="privacy_decline">Ikke nu</string>
     <string name="privacy_continue">Fortsæt</string>
     <string name="privacy_location_title">Placering til navigation</string>
-    <string name="privacy_location_message">NexDrive bruger din præcise placering til at vise din position, finde steder og guide dig. Under aktiv navigation eller når kortet er åbent i Android Auto, kan placering også bruges, når telefonens skærm er slukket, med en navigationsnotifikation. Online kort, søgning, trafik og vejr sender de nødvendige positioner eller søgninger til kort- og datatjenester som Mapbox, TomTom og OpenStreetMap-tjenester. Mapbox SDK kan desuden sende afidentificerede positions- og brugsdata; du kan fravælge det via kortets informationsmenu. Dine gemte steder og ture bliver på enheden, medmindre du vælger at eksportere eller dele dem. Du kan afvise eller ændre tilladelser i Android-indstillingerne.</string>
+    <string name="privacy_location_message">NexDrive bruger din præcise placering til at vise din position, finde steder og guide dig. Under aktiv navigation kan placering også bruges, når telefonens skærm er slukket, med en navigationsnotifikation. Online kort, søgning, trafik og vejr sender de nødvendige positioner eller søgninger til kort- og datatjenester som Mapbox, TomTom og OpenStreetMap-tjenester. Mapbox SDK kan desuden sende afidentificerede positions- og brugsdata; du kan fravælge det via kortets informationsmenu. Dine gemte steder og ture bliver på enheden, medmindre du vælger at eksportere eller dele dem. Du kan afvise eller ændre tilladelser i Android-indstillingerne.</string>
     <string name="privacy_mic_title">Mikrofon til stemmesøgning</string>
     <string name="privacy_mic_message">Når du trykker på stemmesøgning, bruger NexDrive mikrofonen og Androids talegenkendelse til at omsætte tale til en søgning. Talegenkendelsen kan behandle lyd online. NexDrive modtager teksten og gemmer ikke lyd. Funktionen er valgfri.</string>
     <string name="privacy_media_title">Valgfri medieinformation</string>
@@ -19,4 +19,16 @@
     <string name="car_location_denied">Brug kun telefonen, når bilen er sikkert parkeret. Navigation kræver præcis placering. Aktivér den om nødvendigt i Androids appindstillinger, mens bilen er parkeret.</string>
     <string name="car_location_allow">Tillad placering</string>
     <string name="car_location_ready">Placering er aktiveret. Fortsæt til kortet.</string>
+    <string name="car_phone_locked">Brug bilens skærm til navigation. Telefonens betjening er låst, mens Android Auto er tilsluttet.</string>
+    <string name="play_roadworks">Vejarbejde og trafikhændelser</string>
+    <string name="play_furniture">3D-gadelygter og trafiklys</string>
+    <string name="privacy_controls">Privatliv og data</string>
+    <string name="privacy_history">Navigationshistorik</string>
+    <string name="privacy_history_desc">Automatisk registreret historik udløber efter 90 dage og ryddes, når appen bruges. Gemt indhold og eksterne kopier bevares.</string>
+    <string name="privacy_delete">Slet historik</string>
+    <string name="privacy_delete_confirm">Slet lokal historik, seneste steder, turregistreringer, seneste position og diagnostik? Gemte favoritsteder, kort og GPX-filer bevares. Historik kan blive registreret igen ved videre brug.</string>
+    <string name="privacy_deleted">Lokal historik slettet</string>
+    <string name="privacy_all_data">Slet alle lokale appdata</string>
+    <string name="privacy_all_data_desc">Åbn Android-appindstillinger, vælg Lager og ryd data. Dette fjerner også gemte steder, indstillinger og offlinekort. Slet eksterne sikkerhedskopier separat.</string>
+    <string name="privacy_support_delete">Anmod om sletning af supportdata</string>
 </resources>

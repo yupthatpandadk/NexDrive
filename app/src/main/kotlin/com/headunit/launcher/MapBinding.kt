@@ -1671,9 +1671,9 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     /** The average speed zones on the route: each as the route's line between its cameras, and the cameras (spot and road direction). */
     fun setAvgZones(lines: List<List<LL>>, cams: List<Pair<LL, Double>>) {
         main0.post {
-            avgZoneLines = lines; avgCams = cams
+            avgZoneLines = if (BuildConfig.STORE == "play") emptyList() else lines; avgCams = if (BuildConfig.STORE == "play") emptyList() else cams
             try {
-                src("dl-avg")?.featureCollection(FeatureCollection.fromFeatures(lines.filter { it.size >= 2 }.map { line(it) }))
+                src("dl-avg")?.featureCollection(FeatureCollection.fromFeatures(avgZoneLines.filter { it.size >= 2 }.map { line(it) }))
                 src("dl-avg-cams")?.featureCollection(FeatureCollection.fromFeatures(avgCamFeats()))
             } catch (e: Throwable) { }
         }
@@ -3250,7 +3250,8 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     }
 
     fun setAlpr(list: List<Pair<LL, String>>) {
-        main0.post { if (list != alprs) { alprs = list; pushAlpr() } }
+        val safe = if (BuildConfig.STORE == "play") emptyList() else list
+        main0.post { if (safe != alprs) { alprs = safe; pushAlpr() } }
     }
 
     private fun pushAlpr() {
@@ -3412,7 +3413,8 @@ class MapBinding(private val ctx: Context, fast: Boolean = false, res: Float = 1
     }
 
     fun setCameras(list: List<LL>) {
-        main0.post { if (list != cams) { cams = list; pushCams() } }
+        val safe = if (BuildConfig.STORE == "play") emptyList() else list
+        main0.post { if (safe != cams) { cams = safe; pushCams() } }
     }
 
     private fun pushCams() {
