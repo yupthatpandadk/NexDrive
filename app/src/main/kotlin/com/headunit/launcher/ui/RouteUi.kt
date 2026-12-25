@@ -894,14 +894,6 @@ fun AppUpdateCard(engine: NavEngine) {
         }
         Text(if (busy) engine.updateStatus else L.t("Your settings and places are kept"), color = c.sub, fontSize = 12.sp, maxLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = if (items.isNotEmpty() && !busy) 0.dp else 8.dp, bottom = 8.dp))
-        // NexDrive isn't on Google Play, so "installed by Google Play" means a tool like AAEnabler installed it to get it into
-        // Android Auto. Android Auto drops apps that update themselves, so say so before they find it missing in the car.
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        val viaAaTool = remember { com.headunit.launcher.Updater.installedViaAaTool(ctx) }
-        if (viaAaTool && !busy) Text(
-            if (android.os.Build.VERSION.SDK_INT >= 29) L.t("Installed with AAEnabler: Update saves the new version to your Downloads, so you can install it with AAEnabler and keep it in Android Auto.")
-            else L.t("Installed with AAEnabler (or similar)? Updating here takes it out of Android Auto: install the new version with AAEnabler again afterwards."),
-            color = Warn, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp))
         if (!engine.updateBusy) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.Button(onClick = { engine.installAppUpdate() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = if (c.dark) Color(0xFF102039) else Color.White)) {

@@ -300,7 +300,7 @@ object Updater {
      * Downloads the new APK with Android's download service (it carries on in the background and copes with signal drops),
      * waiting here until it's done, then opens the installer. [progress] gets short status lines. Throws when it can't.
      */
-    fun downloadAndInstall(ctx: Context, u: Update, toDownloads: Boolean = false, progress: (String) -> Unit) {
+    fun downloadAndInstall(ctx: Context, u: Update, progress: (String) -> Unit) {
         val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: throw IllegalStateException("No download service")
         val dir = ctx.getExternalFilesDir(null) ?: throw IllegalStateException("No storage")
         require(UpdaterPolicy.isHttpsUrl(u.url)) { "Update URL must use HTTPS" }
@@ -357,34 +357,12 @@ object Updater {
                         // Keep the previous APK until this download has passed verification.
                         // (never the file just downloaded, whatever name it ended up with)
                         dir.listFiles()?.filter { it.name.startsWith("NexDrive-") && it.name.endsWith(".apk") && it.name != name && it.name != savedAs }?.forEach { it.delete() }
-                        // installed with AAEnabler: the checked file goes to Downloads for AAEnabler to install, so the app stays in
-                        // Android Auto (installing it here would take it out)
-                        if (toDownloads && android.os.Build.VERSION.SDK_INT >= 29) {
-                            progress("Saving to Downloads…")
-                            saveToDownloads(ctx, uri, name)
-                            return
-                        }
                         progress("Opening the installer…")
-                        // Android Auto only lists an app outside Google Play when its install record says Play installed it (and the
-                        // system installer did the installing). Opening the installer the ordinary way recorded the system installer
-                        // instead, so updating from here took NexDrive out of Android Auto. Asking the installer to record Play as
-                        // the installer keeps it there (found by marcocebrian, GitHub #96). The plain way stays as a fallback.
-                        val install = Intent(INSTALL_ACTION).setDataAndType(uri, "application/vnd.android.package-archive")
+                        // Use the ordinary Android package installer without claiming another install source.
+                        val install = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                            .putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, "com.android.vending")
                         install.clipData = android.content.ClipData.newRawUri("NexDrive update", uri)
-                        try {
-                            ctx.startActivity(install)
-                            // (so the next update knows "installed by Play" came from here, not from AAEnabler)
-                            try { ctx.getSharedPreferences("updater", Context.MODE_PRIVATE).edit().putBoolean("selfAsPlay", true).apply() } catch (e: Exception) { }
-                        } catch (e: android.content.ActivityNotFoundException) {
-                            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                            // Explicit ClipData helps the package installer receive the content-URI read grant
-                            // consistently across Android versions and installer implementations.
-                            i.clipData = android.content.ClipData.newRawUri("NexDrive update", uri)
-                            ctx.startActivity(i)
-                        }
+                        ctx.startActivity(install)
                         return
                     }
                     DownloadManager.STATUS_FAILED -> { dm.remove(id); throw IllegalStateException("Download failed") }
@@ -410,22 +388,6 @@ object Updater {
         }
     }
 
-    /**
-     * NexDrive isn't on Google Play, so "installed by Google Play" means a tool like AAEnabler installed it, to get it into
-     * Android Auto. Android Auto drops an app that then updates itself.
-     */
-    // (Intent.ACTION_INSTALL_PACKAGE: marked old, but the only way to tell the installer which installer to record)
-    @Suppress("DEPRECATION")
-    private val INSTALL_ACTION: String = Intent.ACTION_INSTALL_PACKAGE
-
-    fun installedViaAaTool(ctx: Context): Boolean = try {
-        val inst = if (android.os.Build.VERSION.SDK_INT >= 30) ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName
-            else @Suppress("DEPRECATION") ctx.packageManager.getInstallerPackageName(ctx.packageName)
-        // (the app's own updater now records Play as the installer too, which keeps it in Android Auto by itself: then there's no
-        // need to go round by AAEnabler)
-        inst == "com.android.vending" && !ctx.getSharedPreferences("updater", Context.MODE_PRIVATE).getBoolean("selfAsPlay", false)
-    } catch (e: Exception) { false }
-
     /** The install record Android Auto checks, for the problem report: "installer=… · initiating=…". */
     fun installRecord(ctx: Context): String = try {
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -436,27 +398,6 @@ object Updater {
             "installer=${inst ?: "none"}"
         }
     } catch (e: Exception) { "unknown" }
-
-    /** Copies the checked update into the phone's Downloads folder (Android 10 and newer: no permission needed). */
-    @androidx.annotation.RequiresApi(29)
-    private fun saveToDownloads(ctx: Context, src: Uri, name: String) {
-        val res = ctx.contentResolver
-        val cv = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
-            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
-            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val out = res.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw IllegalStateException("Couldn't save to Downloads")
-        try {
-            val o = res.openOutputStream(out) ?: throw IllegalStateException("Couldn't save to Downloads")
-            o.use { os -> (res.openInputStream(src) ?: throw IllegalStateException("Could not read downloaded APK")).use { it.copyTo(os) } }
-            res.update(out, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) {
-            try { res.delete(out, null, null) } catch (x: Exception) { }
-            throw e
-        }
-    }
 
     /** The file the last update was saved as (cleared once a newer app is running). */
     fun cleanUp(ctx: Context) {

@@ -1405,8 +1405,7 @@ private fun WhileDrivingSection(prefs: Prefs) {
 @Composable
 private fun AndroidAutoSection(prefs: Prefs) {
     val ctx = LocalContext.current
-    // Android Auto only lists apps that weren't installed from Play when its own "Unknown sources" is on, and some phones hide them
-    // anyway: the steps that get it showing, with shortcuts
+    // Show normal Android Auto settings and installation details.
     val gh = "com.google.android.projection.gearhead"
     val ghUri = android.net.Uri.parse("package:$gh")
     val hasAa = remember { try { ctx.packageManager.getPackageInfo(gh, 0); true } catch (e: Exception) { false } }
@@ -1415,10 +1414,10 @@ private fun AndroidAutoSection(prefs: Prefs) {
             val inst = if (android.os.Build.VERSION.SDK_INT >= 30) ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName
                 else @Suppress("DEPRECATION") ctx.packageManager.getInstallerPackageName(ctx.packageName)
             when (inst) {
-                "com.android.vending" -> L.t("Google Play (Android Auto lists it without any extra steps)")
-                null -> L.t("Unknown (installed from a file): needs Unknown sources in Android Auto")
-                ctx.packageName -> L.t("NexDrive's own updater: needs Unknown sources in Android Auto")
-                else -> L.t("{0}: needs Unknown sources in Android Auto", inst)
+                "com.android.vending" -> "Google Play"
+                null -> L.t("Unknown")
+                ctx.packageName -> BuildConfig.APP_NAME
+                else -> inst
             }
         } catch (e: Exception) { L.t("Unknown") }
     }
@@ -1476,7 +1475,7 @@ private fun AndroidAutoSection(prefs: Prefs) {
             SSlider(L.t("Road name size"), prefs.i(PreferenceKeys.CAR_ROAD_NAME_SIZE, 100).toFloat(), 70f..200f, "%", sub = L.t("The name of the road you're on, under your arrow"), steps = 12, reset = 100f) { prefs.put(PreferenceKeys.CAR_ROAD_NAME_SIZE, it) }
         }
     }
-    SGroup(L.t("Setting it up"), footer = if (BuildConfig.STORE == "play") null else L.t("If NexDrive doesn't appear in Android Auto: 1. Open Android Auto's settings, tap the version number at the bottom about 10 times, then in the top-right menu open Developer settings and turn on Unknown sources. 2. Back in Android Auto's settings, open Customise launcher and make sure NexDrive is ticked. 3. Force stop Android Auto (App info below), unplug and plug back in. If it still doesn't show, your phone's Android Auto only lists apps installed by the Play Store: install the APK through an installer that sets Play as the source (for example \"adb install -i com.android.vending\", or an app like AAAD or Install with Options).")) {
+    SGroup(L.t("Setting it up")) {
         SItem(L.t("Installed by"), source)
         SItem(L.t("Android Auto settings"), if (hasAa) null else L.t("Android Auto isn't installed on this phone")) {
             if (hasAa) SButton(L.t("Open")) {
@@ -1488,15 +1487,6 @@ private fun AndroidAutoSection(prefs: Prefs) {
         }
         if (hasAa) SItem(L.t("Android Auto app info"), L.t("To force stop it after changing its settings")) {
             SButton(L.t("App info")) { openSystemSettings(ctx, Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ghUri) }
-        }
-        // the most asked question: Android Auto only lists apps from Google Play unless told otherwise
-        if (hasAa && BuildConfig.STORE != "play") SItem(L.t("Not showing in Android Auto?"), L.t("1. In Android Auto's settings, tap Version repeatedly to unlock Developer settings, then turn on Unknown sources. ") +
-            L.t("2. Force stop Android Auto (App info above) and reconnect. 3. If it still isn't listed, install NexDrive with the free AAEnabler app, which most people need. ") +
-            L.t("Voice requests through Android Auto's own microphone may not reach apps from outside Google Play: use the app's search button instead.")) {
-            SButton(L.t("AAEnabler")) {
-                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/malebuffy/AAEnabler")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                catch (e: Exception) { android.widget.Toast.makeText(ctx, L.t("No browser on this device: search for AAEnabler on GitHub"), android.widget.Toast.LENGTH_LONG).show() }
-            }
         }
     }
 }

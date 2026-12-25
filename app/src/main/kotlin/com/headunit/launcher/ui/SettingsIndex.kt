@@ -9,8 +9,8 @@ internal val settingsIndex get() = (if (com.headunit.launcher.BuildConfig.STORE 
 /** Not in the GitHub edition (the media bar's song info needs notification access, which Play Protect blocks in apps installed from a file). */
 private val githubHidden = setOf("Song and artwork")
 
-/** Not in the Google Play edition (no updater, no PayPal, no Android Auto workarounds). */
-private val playHidden = setOf("Not showing in Android Auto?", "Donate", "Check for updates", "Look for updates by itself")
+/** Not in the Google Play edition (no updater or PayPal). */
+private val playHidden = setOf("Donate", "Check for updates", "Look for updates by itself")
 
 private val allSettingsIndex = listOf(
     SettingRef("Day and night", "", "Day and night", 0),
@@ -239,7 +239,6 @@ private val allSettingsIndex = listOf(
     SettingRef("Installed by", "", "Setting it up", 14),
     SettingRef("Android Auto settings", "", "Setting it up", 14),
     SettingRef("Android Auto app info", "", "Setting it up", 14),
-    SettingRef("Not showing in Android Auto?", "", "Setting it up", 14),
     SettingRef("Map sharpness", "", "Smoothness", 15),
     SettingRef("Frame rate", "", "Smoothness", 15),
     SettingRef("Fast map drawing", "", "Smoothness", 15),

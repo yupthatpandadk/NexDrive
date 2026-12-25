@@ -2075,13 +2075,10 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             return
         }
         updateBusy = true; updateStatus = "Starting the download…"
-        // installed with AAEnabler: the update is saved to Downloads for AAEnabler to install, so it stays in Android Auto
-        val forAaTool = Updater.installedViaAaTool(ctx) && android.os.Build.VERSION.SDK_INT >= 29
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { Updater.downloadAndInstall(ctx, u, toDownloads = forAaTool) { updateStatus = it } }
-                updateStatus = if (forAaTool) "Saved to Downloads as NexDrive-${u.version}.apk. Install it with AAEnabler to keep it in Android Auto"
-                    else "Follow the installer to finish"
+                withContext(Dispatchers.IO) { Updater.downloadAndInstall(ctx, u) { updateStatus = it } }
+                updateStatus = "Follow the installer to finish"
             } catch (e: Exception) {
                 // Never bypass checksum verification by opening the APK URL after a failed download.
                 // Browser fallback is reserved for devices that genuinely lack DownloadManager.

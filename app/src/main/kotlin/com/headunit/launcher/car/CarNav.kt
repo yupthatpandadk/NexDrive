@@ -86,7 +86,6 @@ import java.util.TimeZone
  * estimate and the buttons. Search and places use Google's list and search screens (third-party navigation apps can't use their own).
  *
  * The car has its own engine and map, separate from the app on the phone's screen, so it works with the phone locked.
- * (Sideloaded copies only appear in Android Auto with its developer setting "Unknown sources" turned on.)
  */
 class CarNavService : CarAppService() {
     // Release builds accept only trusted hosts; untrusted hosts are for local debug testing only.

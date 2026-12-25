@@ -58,6 +58,18 @@ assert any("androidx.car.app.action.NAVIGATE" in values(f, "action") and
 
 
 with zipfile.ZipFile(aab) as bundle, tempfile.TemporaryDirectory() as tmp:
+    # Catch obsolete Android Auto installation instructions even when hidden from the UI.
+    forbidden_guidance = (
+        b"aaenabler",
+        b"unlock developer settings, then turn on unknown sources",
+        b"needs unknown sources in android auto",
+        b"adb install -i com.android.vending",
+    )
+    for name in bundle.namelist():
+        if re.search(r"/dex/classes\d*\.dex$", name):
+            dex = bundle.read(name).lower()
+            for guidance in forbidden_guidance:
+                assert guidance not in dex, f"Obsolete Android Auto installation guidance in {name}"
     libs = [n for n in bundle.namelist() if re.search(r"/lib/(arm64-v8a|x86_64)/[^/]+\.so$", n)]
     assert any("/lib/arm64-v8a/" in n for n in libs), "No 64-bit ARM libraries in bundle"
     for i, name in enumerate(libs):
