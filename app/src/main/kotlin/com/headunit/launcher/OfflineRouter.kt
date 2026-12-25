@@ -399,13 +399,15 @@ object OfflineRouter {
     private val townCaches = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Town>>>()
 
     /** The cities and towns in a pack's search list (read once, then kept). */
-    private fun towns(f: File): List<Town> {
+    private fun towns(f: File, alive: () -> Boolean = { true }): List<Town> {
         val stamp = f.lastModified()
         townCaches[f.path]?.let { if (it.first == stamp) return it.second }
         val out = ArrayList<Town>(4096)
         try {
             f.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
+                var scanned = 0
                 for (line in lines) {
+                    if (scanned++ and 1023 == 0 && !alive()) return emptyList()
                     val t1 = line.indexOf('\t'); if (t1 < 0) continue
                     if (!(line.startsWith("City\t", t1 + 1) || line.startsWith("Town\t", t1 + 1))) continue
                     val p = line.split('\t')
@@ -490,6 +492,12 @@ object OfflineRouter {
         val accented = words.filter { w -> w.any { it.code >= 128 } }
         val first = words[0].toByteArray(Charsets.UTF_8)
         val firstAscii = words[0].all { it.code < 128 }
+        // Resolve an explicitly named town before keeping only the best eight pack results.
+        // Otherwise nearby streets such as Randersvej can crowd out Randers itself.
+        val target = towns(f, alive).filter { SearchRanking.exactName(q, it.name) }
+            .minByOrNull { if (near != null) Geo.dist(near, LL(it.lat, it.lon)) else 0.0 }
+            ?.let { LL(it.lat, it.lon) }
+        if (!alive()) return emptyList()
         val top = ArrayList<Hit>()
         var offs = LongArray(4096); var n = 0; var overflow = false
         val tab = '\t'.code.toByte()
@@ -514,10 +522,12 @@ object OfflineRouter {
             val pos = LL(la, lo)
             val starts = if (firstAscii && t - ls >= first.size && (first.indices).all { k -> low(buf[ls + k]) == first[k] }) 0.0
                          else if (!firstAscii && String(buf, ls, t - ls, Charsets.UTF_8).lowercase().startsWith(words[0])) 0.0 else 1.0
-            val far = if (near != null) minOf(Geo.dist(near, pos) / 1000.0, 999.0) else 0.0
-            val score = starts * 1e6 + far
+            val name = String(buf, ls, t - ls, Charsets.UTF_8)
+            val kind = String(buf, t + 1, t2 - t - 1, Charsets.UTF_8)
+            val place = Place(name, kind + " · offline", pos, locality = SearchRanking.isSettlementKind(kind))
+            val score = SearchRanking.packScore(q, place, near, target, starts == 0.0)
             if (top.size < 8 || score < top.last().score) {
-                top += Hit(score, Place(String(buf, ls, t - ls, Charsets.UTF_8), String(buf, t + 1, t2 - t - 1, Charsets.UTF_8) + " · offline", pos))
+                top += Hit(score, place)
                 top.sortBy { it.score }
                 if (top.size > 8) top.removeAt(top.size - 1)
             }

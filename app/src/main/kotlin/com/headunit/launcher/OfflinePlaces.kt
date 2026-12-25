@@ -39,19 +39,23 @@ object OfflinePlaces {
         return out
     }
 
-    /** Matches [q] against place names (every word must appear), biggest and nearest first. */
+    /** Matches [q] against place names (every word must appear), exact names first, then biggest and nearest. */
     fun search(ctx: Context, q: String, near: LL?): List<Place> {
-        val toks = q.lowercase().split(' ', ',').filter { it.isNotBlank() }
+        val toks = SearchRanking.normalized(q).split(' ', ',').filter { it.isNotBlank() }
         if (toks.isEmpty()) return emptyList()
         val hits = load(ctx).filter { e -> toks.all { e.lowName.contains(it) } }
         if (hits.isEmpty()) return emptyList()
         return hits.sortedBy { e ->
-            val starts = if (e.lowName.startsWith(toks[0])) 0.0 else 1.0
+            val starts = when {
+                SearchRanking.exactName(q, e.name) -> 0.0
+                e.lowName.startsWith(toks[0]) -> 1.0
+                else -> 2.0
+            }
             val far = if (near != null) minOf(Geo.dist(near, e.pos) / 1000.0, 999.0) else 0.0
-            // names that start with what you typed come first, then bigger places, then closer ones
+            // Exact names first, then names starting with the query; within each tier, bigger and closer places first.
             starts * 1e9 - e.pop.toDouble() * 10.0 + far
         }.take(8).map { e ->
-            Place(e.name, (if (e.kind == "PPLC" || e.kind.startsWith("PPLA")) "Town / city" else "Village / area") + " · offline", e.pos)
+            Place(e.name, (if (e.kind == "PPLC" || e.kind.startsWith("PPLA")) "Town / city" else "Village / area") + " · offline", e.pos, locality = true)
         }
     }
 

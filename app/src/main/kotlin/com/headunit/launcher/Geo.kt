@@ -25,7 +25,7 @@ data class Step(val off: Double, val maneuver: String, val street: String, val m
     /** The road number (169, E39) when the road has a name too, shown beside the name; never spoken (desko1973, #297). */
     val ref: String = "")
 /** A place found or saved. [web]: its website when the search gave one (for its logo; not saved with favourites). */
-data class Place(val name: String, val sub: String, val pos: LL, val web: String = "")
+data class Place(val name: String, val sub: String, val pos: LL, val web: String = "", val locality: Boolean = false)
 
 /** A live incident. [mag]: how much it holds traffic up, 0 unknown, 1 minor, 2 moderate, 3 major (TomTom's magnitude / Mapbox's impact). */
 class Incident(val id: String, val cat: String, val text: String, val delaySec: Int, val pts: List<LL>, val mag: Int = 0)
@@ -260,10 +260,19 @@ object TomTomRest {
             val addr = x.optJSONObject("address")
             val poi = x.optJSONObject("poi")
             val free = addr?.optString("freeformAddress").orEmpty()
-            val name = poi?.optString("name")?.takeIf { it.isNotBlank() } ?: free.ifBlank { q }
+            val entity = x.optString("entityType")
+            val locality = x.optString("type").equals("Geography", true) &&
+                entity in setOf("Municipality", "MunicipalitySubdivision", "Neighbourhood")
+            val settlement = when (entity) {
+                "Municipality" -> addr?.optString("municipality").orEmpty()
+                "MunicipalitySubdivision", "Neighbourhood" -> addr?.optString("municipalitySubdivision").orEmpty()
+                else -> ""
+            }
+            val name = poi?.optString("name")?.takeIf { it.isNotBlank() }
+                ?: settlement.takeIf { locality && it.isNotBlank() } ?: free.ifBlank { q }
             val sub = if (poi != null) free else addr?.optString("country").orEmpty()
-            val p = Place(name, sub, LL(pos.getDouble("lat"), pos.getDouble("lon")), poi?.optString("url").orEmpty())
-            if (out.none { it.name == p.name && Geo.dist(it.pos, p.pos) < 60 }) out += p
+            val p = Place(name, sub, LL(pos.getDouble("lat"), pos.getDouble("lon")), poi?.optString("url").orEmpty(), locality)
+            if (out.none { it.name == p.name && Geo.dist(it.pos, p.pos) < 60 && (!p.locality || it.locality) }) out += p
         }
     }
 
@@ -349,8 +358,9 @@ object TomTomRest {
             for (i in 0 until arr.length()) {
                 val x = arr.getJSONObject(i)
                 val disp = x.optString("display_name")
-                val p = Place(x.optString("name").ifBlank { disp.substringBefore(',') }, disp.substringAfter(", ", ""), LL(x.getDouble("lat"), x.getDouble("lon")))
-                if (out.none { Geo.dist(it.pos, p.pos) < 60 }) out += p
+                val p = Place(x.optString("name").ifBlank { disp.substringBefore(',') }, disp.substringAfter(", ", ""), LL(x.getDouble("lat"), x.getDouble("lon")),
+                    locality = SearchRanking.isSettlementKind(x.optString("addresstype").ifBlank { x.optString("type") }))
+                if (out.none { Geo.dist(it.pos, p.pos) < 60 && it.name.equals(p.name, true) && (!p.locality || it.locality) }) out += p
             }
         } catch (e: Exception) { }
         return out
@@ -939,26 +949,32 @@ object OsmSearch {
                 if (name.isBlank()) continue
                 val sub = listOf(if (name != street) street else "", pr.optString("city").takeIf { it != name } ?: "", pr.optString("postcode"),
                     pr.optString("county").takeIf { pr.optString("city").isBlank() } ?: "").filter { it.isNotBlank() }.joinToString(", ")
-                val p = Place(name, sub, LL(co.getDouble(1), co.getDouble(0)))
-                if (out.none { it.name == p.name && Geo.dist(it.pos, p.pos) < 60 }) out += p
+                val locality = SearchRanking.isSettlementKind(pr.optString("type")) ||
+                    (pr.optString("osm_key") == "place" && SearchRanking.isSettlementKind(pr.optString("osm_value")))
+                val p = Place(name, sub, LL(co.getDouble(1), co.getDouble(0)), locality = locality)
+                if (out.none { it.name == p.name && Geo.dist(it.pos, p.pos) < 60 && (!p.locality || it.locality) }) out += p
             }
         } catch (e: Exception) { refused(e) }
-        if (out.size < 5 && !typed) try {
+        // A full text search with only partial-name hits may be a distant town, not a local street.
+        // Nominatim is still used only on submit, with the existing rate limiter.
+        val needsExact = SearchRanking.couldBeLocality(q) && out.none { SearchRanking.exactName(q, it.name) }
+        if ((out.size < 5 || needsExact) && !typed) try {
             synchronized(this) {
                 val wait = lastNominatim + 1100L - System.currentTimeMillis()
                 if (wait > 0) Thread.sleep(wait)
                 lastNominatim = System.currentTimeMillis()
             }
             var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=$enc"
-            if (near != null) url += "&viewbox=${near.lon - 0.5},${near.lat + 0.35},${near.lon + 0.5},${near.lat - 0.35}"
+            if (near != null && !needsExact) url += "&viewbox=${near.lon - 0.5},${near.lat + 0.35},${near.lon + 0.5},${near.lat - 0.35}"
             if (cc.isNotEmpty()) url += "&countrycodes=${cc.lowercase()}"
             val arr = JSONArray(get(url))
             anyOk = true
             for (i in 0 until arr.length()) {
                 val x = arr.getJSONObject(i)
                 val disp = x.optString("display_name")
-                val p = Place(x.optString("name").ifBlank { disp.substringBefore(',') }, disp.substringAfter(", ", ""), LL(x.getDouble("lat"), x.getDouble("lon")))
-                if (out.none { Geo.dist(it.pos, p.pos) < 60 }) out += p
+                val p = Place(x.optString("name").ifBlank { disp.substringBefore(',') }, disp.substringAfter(", ", ""), LL(x.getDouble("lat"), x.getDouble("lon")),
+                    locality = SearchRanking.isSettlementKind(x.optString("addresstype").ifBlank { x.optString("type") }))
+                if (out.none { Geo.dist(it.pos, p.pos) < 60 && it.name.equals(p.name, true) && (!p.locality || it.locality) }) out += p
             }
         } catch (e: Exception) { refused(e) }
         // neither could be reached: say so (the caller shows the saved and downloaded places instead)

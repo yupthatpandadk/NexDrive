@@ -809,7 +809,7 @@ object MapboxRest {
             val la = rp.optDouble("latitude"); val lo = rp.optDouble("longitude")
             if (!la.isNaN() && !lo.isNaN() && Geo.dist(LL(la, lo), LL(lat, lon)) < 200.0) return Place(name, sub, LL(la, lo), web)
         }
-        return Place(name, sub, LL(lat, lon), web)
+        return Place(name, sub, LL(lat, lon), web, SearchRanking.isSettlementKind(pr.optString("feature_type")))
     }
 
     /** Branches of a shop or chain named [q] near [near] (Mapbox gives up to 10), for "See all locations". */
@@ -928,7 +928,7 @@ object MapboxRest {
         val boxArr = box.join(); val geoArr = geo.join(); val pcPlace = pc?.join(); val osmList = osm.join()
         lastError = (box.error ?: geo.error)?.message?.takeIf { boxArr == null && geoArr == null }
         val out = ArrayList<Place>()
-        fun addOne(p: Place) { if (out.none { (it.name.equals(p.name, true) && Geo.dist(it.pos, p.pos) < 80) || Geo.dist(it.pos, p.pos) < 15 }) out += p }
+        fun addOne(p: Place) { if (out.none { it.name.equals(p.name, true) && Geo.dist(it.pos, p.pos) < 80 && (!p.locality || it.locality) }) out += p }
         fun add(arr: JSONArray?) {
             if (arr == null) return
             for (i in 0 until arr.length()) addOne(feature(arr.optJSONObject(i) ?: continue, q) ?: continue)
@@ -946,7 +946,8 @@ object MapboxRest {
             for (i in 0 until arr.length()) {
                 val x = arr.getJSONObject(i)
                 val disp = x.optString("display_name")
-                addOne(Place(x.optString("name").ifBlank { disp.substringBefore(',') }, disp.substringAfter(", ", ""), LL(x.getDouble("lat"), x.getDouble("lon"))))
+                addOne(Place(x.optString("name").ifBlank { disp.substringBefore(',') }, disp.substringAfter(", ", ""), LL(x.getDouble("lat"), x.getDouble("lon")),
+                    locality = SearchRanking.isSettlementKind(x.optString("addresstype").ifBlank { x.optString("type") })))
             }
         } catch (e: Exception) { }
         return out

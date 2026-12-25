@@ -603,7 +603,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             // (Mapbox is given a few seconds more at most: TomTom's results aren't held up for long by a slow answer)
             val mb = try { mbJob.get(if (tt.isNullOrEmpty()) 10L else 4L, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { mbJob.cancel(true); emptyList() }
             val out = ArrayList(tt ?: emptyList())
-            for (p in mb) if (out.none { (it.name.equals(p.name, true) && Geo.dist(it.pos, p.pos) < 80) || Geo.dist(it.pos, p.pos) < 15 }) out += p
+            for (p in mb) if (out.none { it.name.equals(p.name, true) && Geo.dist(it.pos, p.pos) < 80 && (!p.locality || it.locality) }) out += p
             return out
         }
         if (hasMapbox) {
@@ -2168,60 +2168,46 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 Place(t.name, L.t("GPX track") + " · " + Geo.fmtDist(t.len, imperial), t.start!!, "gpx:" + t.id)
             }
             val own = places.searchLocal(q, near)
-            val addr = OfflineRouter.searchAddresses(ctx, q, near, alive).filter { t -> own.none { Geo.dist(it.pos, t.pos) < 30 } }
+            val towns = OfflinePlaces.search(ctx, q, near)
+            val packNear = SearchRanking.locality(q, near, towns)?.pos ?: near
+            val addr = OfflineRouter.searchAddresses(ctx, q, near, alive)
             val pack = (if (q.trim().length >= 3) {
-                // the area in use first; the other downloaded areas too when it has little (a place over the border, say)
-                val first = OfflineRouter.searchPlaces(ctx, q, near, alive)
-                if (first.size >= 8) first else {
+                // The active area first; other downloaded areas may also contain the exact town even if the active area has many prefix hits.
+                val first = OfflineRouter.searchPlaces(ctx, q, packNear, alive)
+                if (first.size >= 8 && (!SearchRanking.couldBeLocality(q) || SearchRanking.locality(q, near, first) != null)) first else {
                     val act = OfflineRouter.activeId(ctx)
                     first + OfflineRouter.installedIds(ctx).filter { it != act }.flatMap { id ->
-                        if (alive()) OfflineRouter.searchPlaces(ctx, q, near, alive, OfflineRouter.packDir(ctx, id)) else emptyList()
+                        if (alive()) OfflineRouter.searchPlaces(ctx, q, packNear, alive, OfflineRouter.packDir(ctx, id)) else emptyList()
                     }
                 }
-            } else emptyList()).filter { t -> own.none { Geo.dist(it.pos, t.pos) < 150 } }
-            val towns = OfflinePlaces.search(ctx, q, near).filter { t -> own.none { Geo.dist(it.pos, t.pos) < 400 } && pack.none { Geo.dist(it.pos, t.pos) < 1500 && it.name.equals(t.name, true) } }
+            } else emptyList())
             gpx + own + addr + pack + towns
         } catch (e: Throwable) { emptyList() }
     }
 
     private var searchJob: kotlinx.coroutines.Job? = null
 
-    /** Puts exact and "starts with" name matches first (nearest first), then the rest with online results ahead of offline ones. */
-    private fun rankResults(q: String, near: LL?, net: List<Place>, extra: List<Place>): List<Place> {
-        val full = q.trim().lowercase()
-        val all = ArrayList<Pair<Place, Int>>()
-        net.forEachIndexed { i, p -> all += p to i }
-        // (a GPX track is always kept, even where a search result sits near its start)
-        extra.forEachIndexed { i, p -> if (p.web.startsWith("gpx:") || all.none { it.first.name.equals(p.name, true) && Geo.dist(it.first.pos, p.pos) < 300 || Geo.dist(it.first.pos, p.pos) < 40 }) all += p to (1000 + i) }
-        fun strong(p: Place) = p.name.lowercase().let { it == full || it.startsWith(full) }
-        fun d(p: Place) = if (near != null) Geo.dist(near, p.pos) else 0.0
-        // a place whose name has its own town in it comes first: "Aarhus Universitet" in Aarhus before the university's Roskilde campus
-        fun inOwnTown(p: Place): Boolean = p.sub.split(" · ").drop(1).any { t -> t.length >= 3 && t != "offline" && p.name.contains(t, ignoreCase = true) }
-        val top = all.filter { strong(it.first) }.sortedWith(compareBy({ if (inOwnTown(it.first)) 0 else 1 }, { d(it.first) }))
-        // the others in the search service's order, but a far-away one gives way to a few nearer ones: a city 700 km off used to
-        // come before the street or shop down the road (TheDMAl #327). Gently, so a place asked for by its town still comes first
-        fun farBy(p: Place): Int { val km = d(p) / 1000.0; return when { near == null || km < 30 -> 0; km < 150 -> 3; km < 500 -> 6; else -> 10 } }
-        val rest = all.filter { !strong(it.first) }.sortedBy { if (it.second < 1000) it.second + farBy(it.first) else it.second }
-        return (top + rest).map { it.first }.take(15)
-    }
+    /** Shared ranking for phone, Android Auto and stop searches, online or offline. */
+    private fun rankResults(q: String, near: LL?, net: List<Place>, extra: List<Place>): List<Place> =
+        SearchRanking.rank(q, near, net, extra)
 
     /**
      * No key or token (the free version of NexDrive, or NexDrive without keys): searching uses OpenStreetMap's free public
      * services, which ask apps not to search as you type. So the downloaded country pack and saved places answer first; as you
      * type, the online search is only asked when they have fewer than 3 matches, and on a full search (the search key, voice, the
-     * car) when they have fewer than 5.
+     * car) when they have fewer than 5 or a name search has only partial matches.
      */
     private val osmOnly: Boolean get() = !hasKey && !hasMapbox
 
     fun search(q: String, typed: Boolean = false) {
-        if (q.length < 2) { results = emptyList(); return }
-        val near = fix?.pos ?: map.center()
         searchJob?.cancel()
+        if (q.trim().length < 2) { results = emptyList(); return }
+        val near = fix?.pos ?: map.center()
         searchJob = scope.launch {
             // with signal it always searches online (TomTom, Mapbox, or OpenStreetMap with neither); with none, the downloaded names
             if (!online()) {
                 val local = offlineMatches(q, near)
-                results = local
+                results = rankResults(q, near, emptyList(), local)
                 if (local.isEmpty()) toast(if (OfflinePlaces.installed(ctx) || OfflineRouter.hasPlaces(ctx) || OfflineRouter.hasAddresses(ctx)) "No signal, and nothing saved or downloaded matches" else "No signal. Download the offline pack or place names in Settings > Offline maps to search with no signal", 4500)
                 if (NetHealth.clockLooksWrong()) toast(L.t("The head unit's date and time look wrong. Set them right in its settings: until then, maps, search and routes can't connect even with signal."), 8000)
                 else toast(L.t("No signal: showing saved places and offline towns"), 3000)
@@ -2229,21 +2215,23 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             }
             if (osmOnly) {
                 val local = offlineMatches(q, near)
-                if (local.size >= (if (typed) 3 else 5)) { results = postcodeFirst(postcodeJob(q), rankResults(q, near, emptyList(), local)); return@launch }
+                if (local.size >= (if (typed) 3 else 5) && (typed || !SearchRanking.couldBeLocality(q) || local.any { SearchRanking.exactName(q, it.name) })) { results = postcodeFirst(postcodeJob(q), rankResults(q, near, emptyList(), local)); return@launch }
                 if (local.isNotEmpty()) results = rankResults(q, near, emptyList(), local)
                 val pcJob = postcodeJob(q)
-                val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, near, typed) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+                val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, SearchRanking.locality(q, near, local)?.pos ?: near, typed) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
                 val merged = postcodeFirst(pcJob, rankResults(q, near, net ?: emptyList(), local))
                 results = merged
                 if (merged.isEmpty() && !typed) toast(if (net == null) "Search failed: weak or no signal" else "No matches. Try adding a town or postcode.", 3500)
                 return@launch
             }
-            // the online search and the saved / downloaded places run at the same time, and their results are merged
+            // Give the offline search up to 500 ms to identify a named town, then merge with online results.
             val localJob = async { offlineMatches(q, near) }
             val pcJob = postcodeJob(q)
-            val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, near) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val earlyLocal = kotlinx.coroutines.withTimeoutOrNull(500L) { localJob.await() }
+            val bias = SearchRanking.locality(q, near, earlyLocal.orEmpty())?.pos ?: near
+            val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, bias) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             // the online results are shown straight away if the downloaded lists are still being searched; those are merged in after
-            var local = kotlinx.coroutines.withTimeoutOrNull(500L) { localJob.await() }
+            var local = earlyLocal ?: kotlinx.coroutines.withTimeoutOrNull(500L) { localJob.await() }
             if (local == null) {
                 val first = rankResults(q, near, net ?: emptyList(), emptyList())
                 if (first.isNotEmpty()) results = first
@@ -2281,19 +2269,21 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** Search used by the stops editor: the same sources as the search box, returned instead of shown. */
     suspend fun findPlaces(q: String): List<Place> {
         val near = fix?.pos ?: map.center()
-        if (!online()) return offlineMatches(q, near)
+        if (!online()) return rankResults(q, near, emptyList(), offlineMatches(q, near))
         // (free search: the downloaded lists first, as in the main search)
         if (osmOnly) {
             val local = offlineMatches(q, near)
-            if (local.size >= 5) return rankResults(q, near, emptyList(), local)
-            val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, near) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (local.size >= 5 && (!SearchRanking.couldBeLocality(q) || local.any { SearchRanking.exactName(q, it.name) })) return rankResults(q, near, emptyList(), local)
+            val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, SearchRanking.locality(q, near, local)?.pos ?: near) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             return rankResults(q, near, net ?: emptyList(), local)
         }
         // both at once, as in the main search
         return kotlinx.coroutines.coroutineScope {
             val localJob = async { offlineMatches(q, near) }
             val pcJob = postcodeJob(q)
-            val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, near) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val earlyLocal = kotlinx.coroutines.withTimeoutOrNull(500L) { localJob.await() }
+            val bias = SearchRanking.locality(q, near, earlyLocal.orEmpty())?.pos ?: near
+            val net = try { withContext(Dispatchers.IO) { netGeocode(countryCode(), q, bias) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             postcodeFirst(pcJob, rankResults(q, near, net ?: emptyList(), localJob.await()))
         }
     }
