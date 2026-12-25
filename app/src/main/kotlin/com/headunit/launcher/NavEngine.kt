@@ -1989,23 +1989,18 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     fun snoozePackUpdate() { prefs.put(PreferenceKeys.PACKNAG, System.currentTimeMillis().toString()) }
 
-    // ---- app updates (the shareable build only) ----
-    /** A newer version of the app that's been published, shown as a card on the map until you update or say later. */
-    var appUpdate by mutableStateOf<Updater.Update?>(null)
+    // ---- app updates (Google Play eligibility or the published GitHub APK) ----
+    var appUpdate by mutableStateOf<AppUpdateOffer?>(null)
     var updateBusy by mutableStateOf(false)
+    var updateChecking by mutableStateOf(false)
     var updateStatus by mutableStateOf("")
+    val updatesSupported: Boolean get() = BuildConfig.STORE == "play" || Updater.enabled
 
-    /** Guards the check before its coroutine is launched, preventing overlapping lifecycle/network callbacks. */
     @Volatile private var updateCheckInFlight = false
-
-    /** When the last automatic app / map-data checks ran (opening the app, or the connection coming back). */
     private var lastAutoUpdateCheck = 0L
     private var lastAutoDataCheck = 0L
-    /** Automatic checks run at most this often: the head unit opens and resumes the app, and drops and regains its
-     *  connection, many times a drive, and each check is network work (GitHub also limits how often it can be asked). */
     private val autoCheckGapMs = 30 * 60_000L
 
-    /** Check when the app is opened or resumed (at most every half hour). Network work runs on IO. */
     fun onOpened() {
         if (!online()) return
         checkForUpdate()
@@ -2014,28 +2009,62 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     @Synchronized
     fun checkForUpdate(manual: Boolean = false) {
-        if (!Updater.enabled || updateBusy || updateCheckInFlight) return
+        if (isCar || !updatesSupported || updateBusy || updateCheckInFlight) return
+        if (!online()) {
+            if (manual) updateStatus = L.t("Couldn't check: no connection")
+            return
+        }
         val now = System.currentTimeMillis()
         if (!manual) {
-            // "Look for updates by itself" switched off in Settings: only the Check button looks
             if (!prefs.b(PreferenceKeys.UPDCHECK, true)) return
             if (now - lastAutoUpdateCheck < autoCheckGapMs) return
-            lastAutoUpdateCheck = now
         }
+        lastAutoUpdateCheck = now
         updateCheckInFlight = true
-        if (manual) updateStatus = "Checking…"
+        updateChecking = true
+        if (manual) updateStatus = L.t("Checking…")
         scope.launch {
-            val u = try { withContext(Dispatchers.IO) { Updater.check() } } catch (e: Exception) { if (manual) updateStatus = "Couldn't check: no connection"; return@launch } finally { updateCheckInFlight = false }
+            val u = try {
+                if (BuildConfig.STORE == "play") PlayUpdateSource.check(ctx)
+                else withContext(Dispatchers.IO) { Updater.check()?.let { AppUpdateOffer.github(it) } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (e is kotlinx.coroutines.TimeoutCancellationException) {
+                    if (manual) updateStatus = L.t("Couldn't check for updates")
+                    return@launch
+                }
+                throw e
+            } catch (_: Exception) {
+                if (manual) updateStatus = L.t("Couldn't check for updates")
+                return@launch
+            } finally {
+                updateChecking = false
+                updateCheckInFlight = false
+            }
             prefs.put(PreferenceKeys.UPDATE_LAST_CHECK, now.toString())
-            if (u == null) { if (manual) updateStatus = "You have the latest version"; return@launch }
-            if (manual) updateStatus = "Version ${u.version} is available"
-            // "later" keeps the card away for a few days, unless you check by hand
-            val snoozed = (prefs.s(PreferenceKeys.UPDSNOOZE, "0").toLongOrNull() ?: 0L) > now
+            if (u == null) {
+                appUpdate = null
+                if (manual) updateStatus = L.t("You have the latest version")
+                return@launch
+            }
+            updateStatus = if (manual) L.t("Version {0} is available", u.version) else ""
+            val snoozed = AppUpdatePolicy.snoozed(
+                u.versionCode, prefs.s(PreferenceKeys.UPDSNOOZE_VERSION, "").toIntOrNull(),
+                prefs.s(PreferenceKeys.UPDSNOOZE, "0").toLongOrNull() ?: 0L, now)
             if (manual || !snoozed) appUpdate = u
         }
     }
 
-    fun snoozeAppUpdate() { prefs.put(PreferenceKeys.UPDSNOOZE, (System.currentTimeMillis() + 12 * 3600_000L).toString()); appUpdate = null }
+    fun snoozeAppUpdate() {
+        val offer = appUpdate ?: return
+        prefs.put(PreferenceKeys.UPDSNOOZE_VERSION, offer.versionCode.toString())
+        prefs.put(PreferenceKeys.UPDSNOOZE, (System.currentTimeMillis() + 12 * 3600_000L).toString())
+        appUpdate = null
+        updateStatus = ""
+    }
+
+    fun canOfferAppUpdate(automatic: Boolean = true): Boolean =
+        !isCar && AppUpdatePolicy.safeToOffer(route != null || previewing, RouteSync.carOn || RouteSync.carConnected(),
+            simMode != 0, deadReckoning, fix?.speed, automatic)
 
     // ---- newer map data for the downloaded areas ----
     /** Downloaded areas with newer data published (a rebuilt pack, or new speed limit / camera files). */
@@ -2066,9 +2095,31 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
 
     /** Downloads the new version and opens Android's installer (asking first for permission to install, if it's needed). */
     fun installAppUpdate() {
-        if (!Updater.enabled) return
-        val u = appUpdate ?: return
+        val offer = appUpdate ?: return
         if (updateBusy) return
+        if (!canOfferAppUpdate(automatic = false)) {
+            toast(L.t("Stop safely before updating."), 4500)
+            return
+        }
+        if (BuildConfig.STORE == "play") {
+            // The Play app may only update through Google Play; never download an APK here.
+            val id = ctx.packageName
+            val opened = try {
+                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$id"))
+                    .setPackage("com.android.vending").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (_: Exception) {
+                try {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$id"))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: Exception) { false }
+            }
+            if (opened) snoozeAppUpdate() else toast(L.t("Unable to open Google Play"), 4500)
+            return
+        }
+        if (!Updater.enabled) return
+        val u = offer.githubUpdate ?: return
         if (!Updater.canInstall(ctx)) {
             toast(L.t("Allow NexDrive to install updates, then tap Update again"), 6000)
             try { Updater.openInstallSetting(ctx) } catch (e: Exception) { }

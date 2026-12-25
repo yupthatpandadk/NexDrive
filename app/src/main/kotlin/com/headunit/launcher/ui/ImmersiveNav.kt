@@ -381,7 +381,6 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: 
                         AnimatedVisibility(!cruising, enter = fadeIn(tween(220)) + androidx.compose.animation.expandVertically(tween(260)), exit = fadeOut(tween(140)) + androidx.compose.animation.shrinkVertically(tween(200))) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 PlannedCard(engine)
-                                AppUpdateCard(engine)
                                 // newer map data first; the "it's getting old" reminder only when there's nothing newer to offer
                                 if (engine.dataUpdates.isNotEmpty()) DataUpdateCard(engine) else PackAgeCard(engine)
                             }
@@ -1854,7 +1853,6 @@ private fun HomeSheet(engine: NavEngine, media: Boolean, screenH: Dp, onOffline:
         if (!cruising) OfflineHealth(engine, onOffline)
         if (!cruising) {
             PlannedCard(engine)
-            AppUpdateCard(engine)
             if (engine.dataUpdates.isNotEmpty()) DataUpdateCard(engine) else PackAgeCard(engine)
         }
         AnimatedVisibility(open && !cruising, enter = fadeIn(tween(200)) + androidx.compose.animation.expandVertically(tween(240)),

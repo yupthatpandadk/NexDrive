@@ -68,7 +68,17 @@ jobs:
           if [[ "$BUILD_SIGNED" == true && "$BUILD_UNSIGNED" == true ]]; then echo "::error::Choose either signed or unsigned bundle, not both"; exit 1; fi
           [[ "$PLAY_VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( PLAY_VERSION_CODE <= 2100000000 )) || { echo "::error::Invalid Google Play versionCode"; exit 1; }
           mkdir -p app/src/main/assets
-          awk '/^##[[:space:]]+/ { if (f) exit; f=1; next } f { print }' CHANGELOG.md > app/src/main/assets/whatsnew.md
+          # Release notes must be reviewed with the owner and belong to this exact Play version code.
+          NOTES="docs/play-releases/$PLAY_VERSION_CODE.md"
+          if [[ -s "$NOTES" ]]; then
+            cp "$NOTES" app/src/main/assets/whatsnew.md
+          else
+            : > app/src/main/assets/whatsnew.md
+            if [[ "$BUILD_SIGNED" == true || "$BUILD_UNSIGNED" == true ]]; then
+              echo "::error::Prepare and review $NOTES with the app owner before building the release AAB."
+              exit 1
+            fi
+          fi
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Require the built-in Mapbox token for a bundle
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && (inputs.build_signed_bundle || inputs.build_unsigned_bundle))) }}

@@ -218,6 +218,8 @@ dependencies {
     // sells something, which Play needs to see in an uploaded build before a subscription can be set up there.) The GitHub edition
     // doesn't include it.
     "playImplementation"("com.android.billingclient:billing:9.1.0")
+    // Ask Google Play whether an update is available on this user's track, without an external APK installer.
+    "playImplementation"("com.google.android.play:app-update:2.1.0")
 
     // Small, fast JVM tests for camera and GPS decision policies; these don't require a device.
     testImplementation("junit:junit:4.13.2")

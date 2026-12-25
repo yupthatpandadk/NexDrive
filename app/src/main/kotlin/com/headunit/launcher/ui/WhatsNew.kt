@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
@@ -56,8 +57,8 @@ import androidx.compose.ui.unit.sp
 /** One change from the release notes, ready to show as its own card. */
 internal class NoteItem(val kind: Int, val title: String, val desc: String, val icon: ImageVector)
 
-/** 0 new, 1 improved, 2 fixed. */
-private val kindNames = listOf("NEW", "IMPROVED", "FIXED")
+/** 0 new, 1 improved, 2 fixed, 3 removed. */
+private val kindNames = listOf("New", "Improved", "Fixed", "Removed")
 
 /**
  * Turns release notes ("- Something: what it does" lines, maybe under "### 1.0.N" headings when several versions are shown) into
@@ -75,7 +76,7 @@ internal fun parseNotes(notes: String): List<NoteItem> {
         if (l.isEmpty()) continue
         if (l.startsWith("#")) {
             val h = l.trimStart('#').trim().lowercase()
-            headKind = when { h.startsWith("new") || h.startsWith("added") -> 0; h.startsWith("improv") || h.startsWith("changed") -> 1; h.startsWith("fix") -> 2; else -> -1 }
+            headKind = when { h.startsWith("new") || h.startsWith("added") || h.startsWith("nyt") -> 0; h.startsWith("improv") || h.startsWith("changed") || h.startsWith("forbedret") -> 1; h.startsWith("fix") || h.startsWith("rettet") -> 2; h.startsWith("remov") || h.startsWith("fjernet") -> 3; else -> -1 }
             continue
         }
         if (l.startsWith("- ") || l.startsWith("* ") || l.startsWith("• ")) bullets += l.substring(2).trim() to headKind
@@ -87,6 +88,7 @@ internal fun parseNotes(notes: String): List<NoteItem> {
         if (b.isEmpty()) continue
         val low = b.lowercase()
         val kind = if (hk >= 0) hk else when {
+            low.startsWith("removed ") || low.startsWith("removed:") || low.startsWith("remove ") || low.startsWith("fjernet ") || low.startsWith("fjernet:") -> 3
             low.startsWith("fix") || low.startsWith("stop ") || low.startsWith("no more") || low.contains(" no longer ") && low.indexOf(" no longer ") < 40 -> 2
             low.startsWith("new") || low.startsWith("add") || low.startsWith("added") || low.contains(" new ") && low.indexOf(" new ") < 25 -> 0
             else -> 1
@@ -106,7 +108,7 @@ internal fun parseNotes(notes: String): List<NoteItem> {
         if (desc.startsWith("(") && desc.endsWith(")")) desc = desc.substring(1, desc.length - 1)
         else if (desc.startsWith("(") && desc.endsWith(").")) desc = desc.substring(1, desc.length - 2) + "."
         desc = desc.replaceFirstChar { it.uppercase() }
-        out += NoteItem(kind, title.trim(), desc, iconFor(low))
+        out += NoteItem(kind, title.trim(), desc, if (kind == 3) Icons.Rounded.RemoveCircleOutline else iconFor(low))
     }
     return out.sortedBy { it.kind }
 }
@@ -138,9 +140,9 @@ private fun iconFor(low: String): ImageVector = when {
 internal fun WhatsNewList(notes: String, dark: Boolean, columns: Int = 1, maxHeight: androidx.compose.ui.unit.Dp? = null) {
     val items = remember(notes) { parseNotes(notes) }
     val v = if (dark) DarkVw else LightVw
-    // new: green, improved: blue, fixed: amber (darker tints on the light card)
-    val tints = if (dark) listOf(Color(0xFF7FE0A5), Color(0xFF7FB0FF), Color(0xFFFFC46B)) else listOf(Color(0xFF15803D), Color(0xFF1D5FD1), Color(0xFFB45309))
-    val tintBg = if (dark) listOf(Color(0xFF1D4A30), Color(0xFF1D3359), Color(0xFF4A3613)) else listOf(Color(0xFFDDF5E7), Color(0xFFDDE8FC), Color(0xFFFBEBD5))
+    // new: green, improved: blue, fixed: amber, removed: red (darker tints on the light card)
+    val tints = if (dark) listOf(Color(0xFF7FE0A5), Color(0xFF7FB0FF), Color(0xFFFFC46B), Color(0xFFFF9696)) else listOf(Color(0xFF15803D), Color(0xFF1D5FD1), Color(0xFFB45309), Color(0xFFB91C1C))
+    val tintBg = if (dark) listOf(Color(0xFF1D4A30), Color(0xFF1D3359), Color(0xFF4A3613), Color(0xFF49262F)) else listOf(Color(0xFFDDF5E7), Color(0xFFDDE8FC), Color(0xFFFBEBD5), Color(0xFFFCE4E4))
     val cardBg = if (dark) Color(0xFF222737) else Color(0xFFF4F6FA)
     val capH = maxHeight ?: (LocalConfiguration.current.screenHeightDp.dp * 0.55f).coerceAtLeast(160.dp)
     Column(Modifier.fillMaxWidth().heightIn(max = capH).verticalScroll(rememberScrollState()),
@@ -152,10 +154,10 @@ internal fun WhatsNewList(notes: String, dark: Boolean, columns: Int = 1, maxHei
         }
         val cols = columns.coerceIn(1, 2)
         var first = true
-        for (kind in 0..2) {
+        for (kind in kindNames.indices) {
             val group = items.filter { it.kind == kind }
             if (group.isEmpty()) continue
-            Text(kindNames[kind], color = tints[kind], fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp,
+            Text(L.t(kindNames[kind]).uppercase(L.locale), color = tints[kind], fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp,
                 modifier = Modifier.padding(top = if (first) 2.dp else 10.dp, start = 2.dp).clip(RoundedCornerShape(10.dp)).background(tintBg[kind]).padding(horizontal = 9.dp, vertical = 3.dp))
             first = false
             for (row in group.chunked(cols)) {
@@ -188,7 +190,7 @@ private fun NoteCard(it: NoteItem, v: Vw, tints: List<Color>, tintBg: List<Color
 internal fun notesSummary(notes: String): String {
     val items = parseNotes(notes)
     if (items.isEmpty()) return ""
-    return listOf(0, 1, 2).mapNotNull { k -> items.count { it.kind == k }.takeIf { it > 0 }?.let { "$it ${kindNames[k].lowercase()}" } }.joinToString(" · ")
+    return kindNames.indices.mapNotNull { k -> items.count { it.kind == k }.takeIf { it > 0 }?.let { "$it ${L.t(kindNames[k]).lowercase(L.locale)}" } }.joinToString(" · ")
 }
 
 /** Asks the app to show the What's new card again (from Settings › NexDrive › Version, GitHub #149). */

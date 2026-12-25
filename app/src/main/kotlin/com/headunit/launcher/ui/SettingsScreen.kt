@@ -1572,11 +1572,11 @@ private fun AboutSection(prefs: Prefs, engine: NavEngine) {
     SGroup(BuildConfig.APP_NAME, footer = BuildConfig.APP_SLOGAN.ifBlank { null }) {
         SItem(ctx.getString(R.string.privacy_title)) { SButton(ctx.getString(R.string.privacy_read)) { com.headunit.launcher.PlayPrivacy.showPolicy(ctx) } }
         SItem(L.t("Version"), BuildConfig.VERSION_NAME) { SButton(L.t("What's new")) { WhatsNewCard.reopen = true } }
-        if (com.headunit.launcher.Updater.enabled) {
+        if (engine.updatesSupported) {
             SItem(L.t("Check for updates"), engine.updateStatus.ifBlank { null }) {
                 val u = engine.appUpdate
                 if (u != null && !engine.updateBusy) SButton(L.t("Update to {0}", u.version), primary = true) { engine.installAppUpdate() }
-                else SButton(if (engine.updateBusy) L.t("Updating…") else L.t("Check now")) { engine.checkForUpdate(manual = true) }
+                else SButton(if (engine.updateBusy) L.t("Updating…") else if (engine.updateChecking) L.t("Checking…") else L.t("Check now")) { engine.checkForUpdate(manual = true) }
             }
             SToggle(prefs, L.t("Look for updates by itself"), "updcheck", true, L.t("When the app opens and there's a connection (at most every half hour)"))
         }

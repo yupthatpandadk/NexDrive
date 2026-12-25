@@ -89,7 +89,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
     val installedVersion = com.headunit.launcher.BuildConfig.VERSION_NAME
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(installedVersion) {
-        if (com.headunit.launcher.BuildConfig.UPDATE_REPO.isNotBlank() && prefs.s(PreferenceKeys.WHATS_NEW_SEEN_VERSION, "") != installedVersion) {
+        if ((com.headunit.launcher.BuildConfig.STORE == "play" || com.headunit.launcher.BuildConfig.UPDATE_REPO.isNotBlank()) && prefs.s(PreferenceKeys.WHATS_NEW_SEEN_VERSION, "") != installedVersion) {
             val previousVersion = prefs.s(PreferenceKeys.WHATS_NEW_SEEN_VERSION, "")
             val notes0 = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.headunit.launcher.Updater.installedReleaseNotes(installedVersion, previousVersion, appCtx) } } catch (_: Exception) { "" }
             // (only what this unit hasn't been shown before: a build's notes are everything since the last published version)
@@ -117,6 +117,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
         }
     }
     LaunchedEffect(Unit) { while (true) { delay(60_000); nowMs = System.currentTimeMillis() } }
+    LaunchedEffect(engine) { while (true) { delay(30 * 60_000L); if (engine.appVisible) engine.checkForUpdate() } }
     // the donate card: once, the first time the app is open a day or more after it was installed. Never while you're moving (it
     // waits until you've stopped), and not over the What's new card. (The car screen never shows it.)
     var donateVisible by remember { mutableStateOf(false) }
@@ -446,6 +447,14 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                 val noMapKey = !engine.hasMapbox && !mbLater && !engine.useOfflineMap() && !(carOn && !phoneMap)
                 if (!builtInKey && setupDone && !settings && !PipUi.on && (prefs.b(PreferenceKeys.MAPBOX_PROMPT, false) || noMapKey))
                     MapboxKeyDialog(prefs, refused = engine.mbKeyRefused, why = engine.mbRefusedWhy) { prefs.put(PreferenceKeys.MAPBOX_PROMPT, false); mbLater = true }
+                // Same safety gate on every recomposition: disappear immediately when navigation, movement,
+                // Android Auto or picture-in-picture starts; defer while setup or another modal is visible.
+                val update = engine.appUpdate
+                if (update != null && setupDone && !settings && !PipUi.on && !carOn && !engine.cruising && !whatsNewVisible && !donateVisible &&
+                    !playInviteVisible && (builtInKey || !prefs.b(PreferenceKeys.MAPBOX_PROMPT, false) && !noMapKey) &&
+                    engine.canOfferAppUpdate(automatic = true)) {
+                    AppUpdateDialog(engine, update, dark)
+                }
                 // short messages (saved, sent, no signal...) show over everything
                 val curMsg = engine.message
                 val lastMsg = remember { mutableStateOf(curMsg) }

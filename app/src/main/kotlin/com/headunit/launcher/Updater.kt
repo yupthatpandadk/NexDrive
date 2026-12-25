@@ -147,6 +147,11 @@ object Updater {
     }
 
     fun installedReleaseNotes(version: String = BuildConfig.VERSION_NAME, previouslySeenVersion: String = "", ctx: android.content.Context? = null): String {
+        if (BuildConfig.STORE == "play") {
+            // The signed Play bundle contains the reviewed notes for its own version code, not GitHub APK notes.
+            return try { ctx?.assets?.open("whatsnew.md")?.bufferedReader()?.use { it.readText().trim() }.orEmpty() }
+                catch (_: Exception) { "" }
+        }
         if (!enabled || !version.matches(Regex("1\\.0\\.\\d+"))) return ""
         val installedBuild = version.substringAfterLast('.').toIntOrNull() ?: return ""
         val previousBuild = previouslySeenVersion.takeIf { it.matches(Regex("1\\.0\\.\\d+")) }

@@ -32,6 +32,14 @@ Choose **Actions → Build NexDrive for Google Play → Run workflow**. Enter a 
 
 CI runs Play compile, unit tests and lint; for production it requires the dedicated upload key, checks the AAB signature, merged manifest, version, dangerous unnecessary permissions and 64-bit ELF load segment alignment. Also verify bundle ZIP alignment with the official bundletool (`bundletool dump config --bundle=...` should show PAGE_ALIGNMENT_16K) and test Android 15/16 devices configured for 16 KB pages. Native dependencies such as Valhalla must pass both packaging and runtime checks.
 
+### Review the update popup before each AAB
+
+Before preparing every new release, send the owner a draft of the text that users will see in the update popup, grouped under **New**, **Improved**, **Fixed**, and **Removed** (omit empty categories). Wait for the owner's approval or revisions before creating the final release notes file. Use the actual changes in that version, not promises or previous releases.
+
+Save the approved Markdown under `docs/play-releases/<versionCode>.md` with these headings, then build the AAB with that exact version code. The workflow bundles the same reviewed notes into the app. A normal CI debug build does not require the file. The signed and unsigned release workflow requires the exact reviewed notes file. Never publish/roll out an AAB on the owner's behalf without approval.
+
+The app only shows a Play update after Google's update-availability API reports a higher version code available for that user and device. It opens Google Play for updating; it does not download an APK. The notes file is read only after Play confirms availability, so preparing notes earlier cannot trigger the popup. If notes cannot be retrieved, the app directs users to Play's release notes.
+
 ## 3. App content and Data safety — verify before declaring
 
 Use the actual uploaded release and its merged manifest, runtime traffic and SDK documentation. Do not mark “no data collected” just because NexDrive does not have a developer database.

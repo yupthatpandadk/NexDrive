@@ -411,6 +411,7 @@ internal object PreferenceKeys {
     const val UKSIGNS = "uksigns"
     const val UPDCHECK = "updcheck"
     const val UPDSNOOZE = "updsnooze"
+    const val UPDSNOOZE_VERSION = "updsnoozeversion"
     const val WRONGWAY = "wrongway"
     const val WXADVICE = "wxadvice"
     const val ZEBRAS = "zebras"
