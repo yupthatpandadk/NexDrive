@@ -9,7 +9,7 @@ Free sat nav for Android car head units and phones, with Android Auto support. N
 ⬇️ **Download:** see the `app` release on this repo's Releases page (after your first publish, the link is
 `https://github.com/<your-username>/<your-repo>/releases/download/app/NexDrive-public.apk`).
 
-New here? **[SETUP.md](SETUP.md)** explains how to build, publish and change the app. For the Google Play package, follow **[Google Play release preparation](docs/GOOGLE_PLAY.md)**.
+New here? **[SETUP.md](SETUP.md)** explains how to build, publish and change the app.
 
 ---
 
