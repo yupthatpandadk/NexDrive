@@ -1480,6 +1480,8 @@ object I18nDa {
         "On the map, with the time each adds" to "På kortet med den tid, hver enkelt lægger til",
         "Same as your phone" to "Samme som din telefon",
         "Driver's display zoom" to "Zoom på førerens display",
+        "Map zoom on Android Auto" to "Kortzoom i Android Auto",
+        "Changes only the car's main map. Automatic zoom and the + / − buttons still work." to "Ændrer kun kortet på bilens hovedskærm. Autozoom og + / − knapperne virker stadig.",
         "Furthest out" to "Længst ude",
         "Lights signal is reversed" to "Lyssignalet er omvendt",
         "Turn on if it says on with your lights off" to "Slå til, hvis det siger til, når lyset er slukket",

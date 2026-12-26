@@ -98,6 +98,24 @@ internal object NavigationPolicy {
         return (-0.30 + sizeOffset + shapeOffset).coerceIn(-0.90, -0.15)
     }
 
+    /** Separate Android Auto map-distance preference. Do not inherit the phone's idle zoom.
+     * Each zoom level doubles the map scale; the default shows about 2.3x as much road across
+     * the same viewport as before. "normal" keeps the closer legacy automatic baseline. */
+    fun carMapZoomOffset(mode: String): Double = when (mode) {
+        "normal" -> 0.0
+        "far" -> -2.0
+        else -> -1.2
+    }
+
+    /** Keep the car's automatic zoom and manual +/- controls consistent, even in a lane-guidance
+     * section. Preserve extra detail at manoeuvres (the lane floor is reduced less than the
+     * usual view), but never let that floor cancel a driver's deliberate zoom-out. */
+    fun carFollowZoom(automatic: Double, viewport: Double, manual: Double, laneFloor: Double, mode: String): Double {
+        val bias = carMapZoomOffset(mode)
+        return maxOf(automatic + viewport + manual + bias,
+            laneFloor + bias * 0.5 + minOf(0.0, manual))
+    }
+
     /**
      * Remaining time from per-segment route durations. Returns null when the annotation doesn't line up
      * with the route geometry, allowing callers to use the provider's whole-route fallback safely.

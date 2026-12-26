@@ -460,7 +460,8 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
         set(v) {
             field = v
             if (v != null) {
-                v.setCarViewport(width, height, currentDpi)
+                val visible = area.value
+                v.setCarViewport(visible?.width() ?: width, visible?.height() ?: height, currentDpi)
                 overlay?.setContent { com.headunit.launcher.ui.CarOverlay(v, area, dark, uiScale, actions) }
             }
         }
@@ -591,9 +592,13 @@ class CarSurface(private val carContext: CarContext, private val onReady: (MapBi
         if (!plausible) {
             area.value = null
             map?.let { it.viewInset = null; it.maxTopFrac = 1.0 }
+            engine?.setCarViewport(width, height, currentDpi)
             return
         }
         area.value = Rect(visibleArea)
+        // Base the overview on the space actually available beside the host's cards,
+        // not the full virtual display. This also handles narrow Android Auto tiles.
+        engine?.setCarViewport(visibleArea.width(), visibleArea.height(), currentDpi)
         // the map's locator goes in the part Android Auto leaves visible (on tall screens its cards cover the bottom of the map),
         // and sits a little higher on tall screens so the speed and trip cards at the bottom don't cover it
         val m = map ?: return

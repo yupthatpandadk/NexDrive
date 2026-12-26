@@ -4961,7 +4961,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // the bottom; it sat in the middle. Also while stopped, when the traffic view centres it on the full screen, #301)
         if (pipPad >= 0.0) pad = pipPad
         tTilt = tilt; tPad = pad
-        val requestedZoom = autoZoom(sp, navigating) + zoomOffset + (if (isCar) carViewportZoomOffset else 0.0) + (if (!navigating) defaultZoom else 0.0)
+        val automaticZoom = autoZoom(sp, navigating)
         // Road-level lane ribbons are only useful when their lane boundaries and the route are
         // distinguishable. Keep a firm camera zoom floor for the entire time they are drawn;
         // user/viewport zoom offsets must not silently pull the map back until the ribbons look
@@ -4978,7 +4978,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // floor cannot cancel the requested two-step zoom-out while stationary. Once
         // movement is detected, this offset is zero and the existing zoom policy is unchanged.
         val initialOverviewOffset = if (hasDetectedMovement) 0.0 else 0.8
-        tZoom = max(requestedZoom, laneZoomFloor) - initialOverviewOffset
+        // The dashboard has its own wider camera baseline; the phone's default zoom is
+        // intentionally not applied to it. Account for the lane floor without undoing +/-.
+        val requestedZoom = if (isCar) NavigationPolicy.carFollowZoom(
+            automaticZoom, carViewportZoomOffset, zoomOffset, laneZoomFloor,
+            prefs.s(PreferenceKeys.CAR_MAP_ZOOM, "wide"))
+        else max(automaticZoom + zoomOffset + (if (!navigating) defaultZoom else 0.0), laneZoomFloor)
+        tZoom = requestedZoom - initialOverviewOffset
         // (the traffic view pulls back about two zoom levels)
         if (stoppedOverview) tZoom = (tZoom - 1.8).coerceAtLeast(12.5)
         // (the Settings preview as far out as the 3D buildings still show, about zoom 15.5 (they fade out below 15), so as much of

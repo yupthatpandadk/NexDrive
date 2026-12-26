@@ -268,6 +268,7 @@ internal object PreferenceKeys {
     /** The + / - zoom last used when not on a route, kept for next time: on the phone / head unit, and on Android Auto. */
     const val FREE_ZOOM = "freezoom"
     const val FREE_ZOOM_CAR = "freezoomcar"
+    const val CAR_MAP_ZOOM = "car_map_zoom"
     /** North up (instead of the way you're heading) chosen last time: on the phone / head unit, and on Android Auto. */
     const val NORTH_UP = "northup"
     /** Number-plate (ALPR) cameras such as Flock's shown on the map (Settings > Map). */

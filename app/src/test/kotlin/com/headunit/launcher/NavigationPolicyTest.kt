@@ -133,6 +133,24 @@ class NavigationPolicyTest {
     }
 
 
+    @Test fun carMapZoomHasWiderDefaultAndSeparateModes() {
+        val noLane = Double.NEGATIVE_INFINITY
+        assertEquals(16.5, NavigationPolicy.carFollowZoom(18.0, -0.3, 0.0, noLane, "wide"), 0.0001)
+        assertEquals(17.7, NavigationPolicy.carFollowZoom(18.0, -0.3, 0.0, noLane, "normal"), 0.0001)
+        assertEquals(15.7, NavigationPolicy.carFollowZoom(18.0, -0.3, 0.0, noLane, "far"), 0.0001)
+        assertEquals(-1.2, NavigationPolicy.carMapZoomOffset("unknown"), 0.0001)
+    }
+
+    @Test fun carLaneGuidanceKeepsDetailButAllowsZoomOut() {
+        val floor = 18.25
+        val wide = NavigationPolicy.carFollowZoom(16.0, -0.3, 0.0, floor, "wide")
+        val zoomOut = NavigationPolicy.carFollowZoom(16.0, -0.3, -0.7, floor, "wide")
+        assertEquals(17.65, wide, 0.0001)
+        assertEquals(wide - 0.7, zoomOut, 0.0001)
+        assertTrue(NavigationPolicy.carFollowZoom(18.7, -0.3, 1.4, floor, "wide") > wide)
+        assertTrue(wide > NavigationPolicy.carFollowZoom(16.0, -0.3, 0.0, floor, "far"))
+    }
+
     @Test fun carViewportZoomOffsetHandlesInvalidAndTypicalDisplays() {
         assertEquals(0.0, NavigationPolicy.carViewportZoomOffset(0, 1200, 240), 0.0)
         val compact = NavigationPolicy.carViewportZoomOffset(800, 480, 160)
