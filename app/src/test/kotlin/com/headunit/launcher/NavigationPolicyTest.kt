@@ -133,6 +133,13 @@ class NavigationPolicyTest {
     }
 
 
+    @Test fun carMainArrowScaleIsCompactAndBounded() {
+        assertEquals(1.4f, NavigationPolicy.carMainArrowScale(100), 0.0001f)
+        assertTrue(NavigationPolicy.carMainArrowScale(100) < 2.16f)
+        assertEquals(0.42f, NavigationPolicy.carMainArrowScale(0), 0.0001f)
+        assertEquals(2.52f, NavigationPolicy.carMainArrowScale(500), 0.0001f)
+    }
+
     @Test fun carMapZoomHasWiderDefaultAndSeparateModes() {
         val noLane = Double.NEGATIVE_INFINITY
         assertEquals(16.5, NavigationPolicy.carFollowZoom(18.0, -0.3, 0.0, noLane, "wide"), 0.0001)

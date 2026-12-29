@@ -188,6 +188,18 @@ private fun ImmIcon(icon: ImageVector, onClick: () -> Unit, active: Boolean = fa
     ImmCircle(onClick, size, active) { Icon(icon, desc, tint = if (active) Color.White else c.text, modifier = Modifier.size(size * 0.46f)) }
 }
 
+/** An unobtrusive status indicator on the existing settings button, only when it is safe to show. */
+@Composable
+private fun UpdateAwareSettingsIcon(engine: NavEngine, onClick: () -> Unit) {
+    val c = LocalVw.current
+    val update = engine.appUpdate != null && !engine.cruising && engine.canOfferAppUpdate(automatic = true)
+    Box {
+        ImmIcon(Icons.Rounded.Settings, onClick, desc = L.t(if (update) "Update available" else "Settings"))
+        if (update) Box(Modifier.align(Alignment.TopEnd).size(12.dp).clip(CircleShape)
+            .background(c.accent).border(2.dp, c.surface, CircleShape))
+    }
+}
+
 @Composable
 internal fun ImmPill(text: String, onClick: () -> Unit, icon: ImageVector? = null, filled: Boolean = false) {
     val c = LocalVw.current
@@ -539,7 +551,7 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: 
                         }
                     }
                 }
-                val settings: @Composable () -> Unit = { if (showSettings) ImmIcon(Icons.Rounded.Settings, { sheet = false; onSettings() }, desc = L.t("Settings")) }
+                val settings: @Composable () -> Unit = { if (showSettings) UpdateAwareSettingsIcon(engine) { sheet = false; onSettings() } }
                 // the panel against the screen edge with zoom under it (or beside it), in as many columns as it needs
                 val panelAndZoom: @Composable () -> Unit = {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
@@ -584,7 +596,7 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: 
                 }
                 // the portrait sheet: Settings on its own at the end of the search bar, level with it
                 if (sheetMode) Box(Modifier.align(side(Alignment.TopEnd)).sides(end = 16.dp).padding(top = 16.dp + (60.dp / mainButtonScale - 52.dp) / 2)) {
-                    ImmIcon(Icons.Rounded.Settings, { sheet = false; onSettings() }, desc = L.t("Settings"))
+                    UpdateAwareSettingsIcon(engine) { sheet = false; onSettings() }
                 }
                 // The compact panel opens inward from the report button, keeping the zoom controls and screen edge clear.
                 AnimatedVisibility(

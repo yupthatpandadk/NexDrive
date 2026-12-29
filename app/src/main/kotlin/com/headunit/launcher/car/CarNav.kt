@@ -344,14 +344,11 @@ class CarNavSession : Session() {
         val prefs = Prefs(app)
         com.headunit.launcher.DataRetention.prune(app, prefs)
         map.setTheme("immersive")
-        map.setArrowScale((prefs.s(PreferenceKeys.ARROW_PERCENT, "240").toIntOrNull() ?: 240) / 100f)
         // the same map look and locator as on the phone, your own picture included (it's read from the same app's files; with
         // none saved the map falls back to the 3D arrow by itself)
         val (loc, locCol) = prefs.locatorSpec()
         map.setLocator(loc, locCol)
-        // Keep the locator proportionate to the more compact Android Auto overlay sizing.
-        // Android Auto uses a smaller map surface than the main head-unit app. Keep the
-        // user preference, but normalise it so the 240% main-app default doesn't create an enormous car-screen locator.
+        // Use the compact independent Android Auto locator scale, not the phone's arrow size.
         map.setArrowScale(prefs.carArrowScale())
         map.setMapDetail(prefs.mapDetail())
         map.setTrafficGreen(prefs.b(PreferenceKeys.TRAFFIC_GREEN, false))

@@ -149,6 +149,16 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, o
     // NexDrive Plus (Play edition, once its key server is set up)
     var plusOpen by remember { mutableStateOf(false) }
     if (plusOpen) PlusDialog { plusOpen = false }
+    var reviewUpdate by remember { mutableStateOf(false) }
+    val availableUpdate = engine.appUpdate
+    val updateSafe = !engine.cruising && engine.canOfferAppUpdate(automatic = false)
+    // Cancel an open review when the vehicle starts moving, navigation begins, or AA connects.
+    LaunchedEffect(updateSafe, availableUpdate?.versionCode) {
+        if (!updateSafe || availableUpdate == null) reviewUpdate = false
+    }
+    if (reviewUpdate && availableUpdate != null && updateSafe) {
+        AppUpdateDialog(engine, availableUpdate, c.dark, onClosed = { reviewUpdate = false })
+    }
     if (playInvite) PlayInviteDialog(c.dark) { how ->
         // (from here "Not now" just closes it; "Don't show again" or opening Play also stops the popup on the map)
         if (how != InviteClose.LATER) prefs.put(PreferenceKeys.PLAY_INVITE, "never")
@@ -199,6 +209,11 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, o
                     )
                 }
                 if (query.isNotEmpty()) Icon(Icons.Rounded.Close, L.t("Clear"), tint = c.sub, modifier = Modifier.size(20.dp).clickable { query = ""; focus.clearFocus() })
+            }
+            if (availableUpdate != null && updateSafe) {
+                SItem(L.t("Update available"), L.t("Version {0} is available", availableUpdate.version)) {
+                    SButton(L.t("What's new?"), primary = true) { reviewUpdate = true }
+                }
             }
             if (words.isNotEmpty()) {
                 if (matches.isEmpty()) Text(L.t("Nothing matches \"{0}\"", query.trim()), color = c.sub, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
@@ -296,7 +311,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, o
                         14 -> AndroidAutoSection(prefs)
                         15 -> PerformanceSection(prefs)
                         16 -> KeysSection(prefs, engine)
-                        else -> AboutSection(prefs, engine)
+                        else -> AboutSection(prefs, engine, onReviewUpdate = { reviewUpdate = true })
                     }
                 }
              }
@@ -1480,6 +1495,7 @@ private fun AndroidAutoSection(prefs: Prefs) {
         }
     }
     SGroup(L.t("Sizes on the car screen")) {
+        SSlider(L.t("Navigation arrow size"), prefs.i(PreferenceKeys.CAR_ARROW_SIZE, 100).toFloat(), 30f..180f, "%", sub = L.t("Independent of the phone's navigation arrow"), reset = 100f) { prefs.put(PreferenceKeys.CAR_ARROW_SIZE, it) }
         SSlider(L.t("Overall size on the car screen"), prefs.i(PreferenceKeys.CARSCALE, 100).toFloat(), 40f..300f, "%", sub = L.t("Base scale for the whole overlay") + (prefs.i(PreferenceKeys.CARSCALE_MAX, 0).takeIf { it in 100..299 }?.let { " · " + L.t("Up to {0}% fits this car's screen", it) } ?: ""), steps = 25, reset = 100f) { prefs.put(PreferenceKeys.CARSCALE, it) }
         SSlider(L.t("Speedometer and speed-limit sign size"), prefs.i(PreferenceKeys.CAR_SPEED_SIZE, 100).toFloat(), 40f..180f, "%", sub = L.t("Automatically shrinks further if the available screen area is too small"), reset = 100f) { prefs.put(PreferenceKeys.CAR_SPEED_SIZE, it) }
         SSlider(L.t("Speed-limit sign size"), prefs.i(PreferenceKeys.CAR_LIMIT_SIZE, 100).toFloat(), 80f..170f, "%", sub = L.t("Makes the limit sign bigger or smaller next to the speedometer"), reset = 100f) { prefs.put(PreferenceKeys.CAR_LIMIT_SIZE, it) }
@@ -1494,7 +1510,6 @@ private fun AndroidAutoSection(prefs: Prefs) {
             SSlider(L.t("Turn card height"), prefs.i(PreferenceKeys.CAR_TURN_HEIGHT, 100).toFloat(), 70f..130f, "%", sub = L.t("The room above and below the writing"), steps = 11, reset = 100f) { prefs.put(PreferenceKeys.CAR_TURN_HEIGHT, it) }
             SSlider(L.t("Button size"), prefs.i(PreferenceKeys.CAR_BUTTON_SIZE, 100).toFloat(), 70f..150f, "%", sub = L.t("Round controls and tappable buttons"), steps = 16, reset = 100f) { prefs.put(PreferenceKeys.CAR_BUTTON_SIZE, it) }
             SSlider(L.t("Text size"), prefs.i(PreferenceKeys.CAR_TEXT_SIZE, 100).toFloat(), 70f..150f, "%", sub = L.t("Independent of card and button sizing"), steps = 16, reset = 100f) { prefs.put(PreferenceKeys.CAR_TEXT_SIZE, it) }
-            SSlider(L.t("Navigation arrow size"), prefs.i(PreferenceKeys.CAR_ARROW_SIZE, 100).toFloat(), 30f..180f, "%", reset = 100f) { prefs.put(PreferenceKeys.CAR_ARROW_SIZE, it) }
             SSlider(L.t("Road name size"), prefs.i(PreferenceKeys.CAR_ROAD_NAME_SIZE, 100).toFloat(), 70f..200f, "%", sub = L.t("The name of the road you're on, under your arrow"), steps = 12, reset = 100f) { prefs.put(PreferenceKeys.CAR_ROAD_NAME_SIZE, it) }
         }
     }
@@ -1612,7 +1627,7 @@ private fun PrivacyControls(prefs: Prefs, engine: NavEngine) {
 // ------------------------------------------------------------------ About & backup
 
 @Composable
-private fun AboutSection(prefs: Prefs, engine: NavEngine) {
+private fun AboutSection(prefs: Prefs, engine: NavEngine, onReviewUpdate: () -> Unit) {
     val ctx = LocalContext.current
     val pkg = android.net.Uri.parse("package:" + ctx.packageName)
     var donating by remember { mutableStateOf(false) }
@@ -1632,10 +1647,16 @@ private fun AboutSection(prefs: Prefs, engine: NavEngine) {
         if (engine.updatesSupported) {
             SItem(L.t("Check for updates"), engine.updateStatus.ifBlank { null }) {
                 val u = engine.appUpdate
-                if (u != null && !engine.updateBusy) SButton(L.t("Update to {0}", u.version), primary = true) { engine.installAppUpdate() }
-                else SButton(if (engine.updateBusy) L.t("Updating…") else if (engine.updateChecking) L.t("Checking…") else L.t("Check now")) { engine.checkForUpdate(manual = true) }
+                if (u != null && !engine.updateBusy && !engine.cruising && engine.canOfferAppUpdate(automatic = false))
+                    SButton(L.t("What's new?"), primary = true, onClick = onReviewUpdate)
+                if (!engine.updateBusy && !engine.updateChecking)
+                    SButton(L.t("Check now")) { engine.checkForUpdate(manual = true) }
+                else Text(L.t(if (engine.updateBusy) "Updating…" else "Checking…"), color = LocalVw.current.sub, fontSize = 12.sp)
+                if (BuildConfig.STORE == "play" && !engine.cruising && engine.canOfferAppUpdate(automatic = false))
+                    SButton(L.t("Open Google Play")) { engine.openGooglePlayForUpdates() }
             }
-            SToggle(prefs, L.t("Look for updates by itself"), "updcheck", true, L.t("When the app opens and there's a connection (at most every half hour)"))
+            SToggle(prefs, L.t("Look for updates by itself"), PreferenceKeys.UPDCHECK, true,
+                L.t(if (BuildConfig.STORE == "play") "Checks when NexDrive opens and while it is in the foreground" else "When the app opens and there's a connection (at most every half hour)"))
         }
         SItem(L.t("Setup"), L.t("Go through the first-run steps again: map key, home and work, offline maps, permissions")) { SButton(L.t("Run setup")) { prefs.put(PreferenceKeys.SETUP_DONE, false); prefs.put(PreferenceKeys.FORCESETUP, true) } }
     }

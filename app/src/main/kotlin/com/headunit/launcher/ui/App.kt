@@ -120,7 +120,12 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
         }
     }
     LaunchedEffect(Unit) { while (true) { delay(60_000); nowMs = System.currentTimeMillis() } }
-    LaunchedEffect(engine) { while (true) { delay(30 * 60_000L); if (engine.appVisible) engine.checkForUpdate() } }
+    LaunchedEffect(engine) {
+        while (true) {
+            delay(com.headunit.launcher.AppUpdatePolicy.foregroundPollMs(com.headunit.launcher.BuildConfig.STORE == "play"))
+            if (engine.appVisible) engine.checkForUpdate()
+        }
+    }
     // the donate card: once, the first time the app is open a day or more after it was installed. Never while you're moving (it
     // waits until you've stopped), and not over the What's new card. (The car screen never shows it.)
     var donateVisible by remember { mutableStateOf(false) }
@@ -243,13 +248,12 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
     val altColour = prefs.s(PreferenceKeys.ALT_ROUTE_COLOUR, "#C4D9E6")
     LaunchedEffect(altColour) { map.setAltColour(altColour) }
     val arrowPct = prefs.s(PreferenceKeys.ARROW_PERCENT, "240").toIntOrNull() ?: 240
-    // the old second slider (Screen & sizes > Navigation arrow size) multiplied this one: it's folded into Arrow size once (also
-    // after restoring an older backup), so the arrow stays the same size, and the car screen's arrow is evened back out
+    // Fold the old second phone slider into the phone's own Arrow size. The Android Auto
+    // locator now has a separate baseline and must not be changed by this migration.
     val oldMainArrow = prefs.i(PreferenceKeys.MAIN_ARROW_SIZE, 100).coerceIn(60, 180)
     LaunchedEffect(oldMainArrow) {
         if (oldMainArrow != 100) {
             prefs.put(PreferenceKeys.ARROW_PERCENT, (arrowPct * oldMainArrow / 100).coerceIn(60, 500).toString())
-            prefs.put(PreferenceKeys.CAR_ARROW_SIZE, (prefs.i(PreferenceKeys.CAR_ARROW_SIZE, 100) * 100 / oldMainArrow).coerceIn(30, 180))
             prefs.put(PreferenceKeys.MAIN_ARROW_SIZE, 100)
         }
     }
@@ -456,7 +460,7 @@ fun App(prefs: Prefs, engine: NavEngine, map: MapBinding) { SafeArea(prefs) { Te
                 // Same safety gate on every recomposition: disappear immediately when navigation, movement,
                 // Android Auto or picture-in-picture starts; defer while setup or another modal is visible.
                 val update = engine.appUpdate
-                if (update != null && setupDone && !settings && !PipUi.on && !carOn && !engine.cruising && !whatsNewVisible && !donateVisible &&
+                if (update != null && engine.updatePromptAllowed && setupDone && !settings && !PipUi.on && !carOn && !engine.cruising && !whatsNewVisible && !donateVisible &&
                     !playInviteVisible && (builtInKey || !prefs.b(PreferenceKeys.MAPBOX_PROMPT, false) && !noMapKey) &&
                     engine.canOfferAppUpdate(automatic = true)) {
                     AppUpdateDialog(engine, update, dark)

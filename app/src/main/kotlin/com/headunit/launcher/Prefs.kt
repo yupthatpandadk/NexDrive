@@ -605,12 +605,8 @@ fun Prefs.locatorSpec(): Pair<String, String> {
     }
 }
 
-/**
- * The arrow's size on the Android Auto map: the app's arrow size, normalised for the smaller car surface (so the 240% main-app
- * default doesn't make an enormous arrow there), times the car screen's own "Navigation arrow size".
- */
-fun Prefs.carArrowScale(): Float =
-    ((s(PreferenceKeys.ARROW_PERCENT, "240").toIntOrNull() ?: 240) / 100f).coerceIn(0.6f, 5f) * 0.9f * (i(PreferenceKeys.CAR_ARROW_SIZE, 100).coerceIn(30, 180) / 100f)
+/** Android Auto's main map has its own independent locator size, not multiplied by the phone's setting. */
+fun Prefs.carArrowScale(): Float = NavigationPolicy.carMainArrowScale(i(PreferenceKeys.CAR_ARROW_SIZE, 100))
 
 /** Settings > Map > Map detail: "full", "lite" or "lightest" (the old "Light map" switch counts as lite). */
 fun Prefs.mapDetail(): String = s(PreferenceKeys.MAP_DETAIL, if (b(PreferenceKeys.MAP_LITE, false)) "lite" else "full")

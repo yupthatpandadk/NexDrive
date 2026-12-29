@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
 
 /** Phone-only, non-blocking update offer, visually aligned with the What's new modal. */
 @Composable
-internal fun AppUpdateDialog(engine: NavEngine, offer: AppUpdateOffer, dark: Boolean) {
+internal fun AppUpdateDialog(engine: NavEngine, offer: AppUpdateOffer, dark: Boolean, onClosed: () -> Unit = {}) {
     val c = if (dark) DarkVw else LightVw
     val conf = LocalConfiguration.current
     val short = conf.screenHeightDp < 520
@@ -59,16 +59,18 @@ internal fun AppUpdateDialog(engine: NavEngine, offer: AppUpdateOffer, dark: Boo
     val maxHeight = (conf.screenHeightDp.dp - 32.dp).coerceAtLeast(160.dp)
     var notes by remember(offer.versionCode, offer.releaseNotes) { mutableStateOf(offer.releaseNotes) }
 
-    // Only the GitHub edition may use GitHub APK release notes. The Play edition has version-matched reviewed notes.
+    // Loading reviewed notes must never delay the confirmed update offer.
+    // Play notes come only from the exact version code; GitHub APK notes are separate.
     LaunchedEffect(offer.versionCode) {
-        if (offer.githubUpdate == null) return@LaunchedEffect
         val more = try {
-            withContext(Dispatchers.IO) { Updater.installedReleaseNotes(offer.version, BuildConfig.VERSION_NAME, null) }
-        } catch (_: Exception) { "" }
+            if (offer.githubUpdate == null) com.headunit.launcher.PlayUpdateSource.notes(offer.versionCode)
+            else withContext(Dispatchers.IO) { Updater.installedReleaseNotes(offer.version, BuildConfig.VERSION_NAME, null) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { "" }
         if (more.isNotBlank()) notes = more
     }
 
-    val dismiss = { if (!engine.updateBusy) engine.snoozeAppUpdate() }
+    val dismiss = { if (!engine.updateBusy) { engine.snoozeAppUpdate(); onClosed() } }
     val shape = RoundedCornerShape(28.dp)
     val textButton = if (dark) Color(0xFF102039) else Color.White
     val iconColor = Color.White
@@ -105,7 +107,7 @@ internal fun AppUpdateDialog(engine: NavEngine, offer: AppUpdateOffer, dark: Boo
             if (engine.updateStatus.isNotBlank() && (engine.updateBusy || offer.githubUpdate != null)) {
                 Text(engine.updateStatus, color = c.sub, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
-            Button(onClick = { engine.installAppUpdate() }, enabled = !engine.updateBusy, modifier = Modifier.fillMaxWidth(),
+            Button(onClick = { engine.installAppUpdate(); if (BuildConfig.STORE == "play") onClosed() }, enabled = !engine.updateBusy, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = textButton),
                 shape = RoundedCornerShape(16.dp)) {
                 if (engine.updateBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)

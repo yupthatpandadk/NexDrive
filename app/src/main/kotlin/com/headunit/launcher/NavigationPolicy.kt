@@ -98,6 +98,10 @@ internal object NavigationPolicy {
         return (-0.30 + sizeOffset + shapeOffset).coerceIn(-0.90, -0.15)
     }
 
+    /** 100% on the car's main map is about one third smaller than the old 2.16x default.
+     * The phone and instrument-cluster scales remain independent. */
+    fun carMainArrowScale(percent: Int): Float = 1.4f * percent.coerceIn(30, 180) / 100f
+
     /** Separate Android Auto map-distance preference. Do not inherit the phone's idle zoom.
      * Each zoom level doubles the map scale; the default shows about 2.3x as much road across
      * the same viewport as before. "normal" keeps the closer legacy automatic baseline. */

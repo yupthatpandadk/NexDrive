@@ -17,6 +17,19 @@ class AppUpdatePolicyTest {
         assertFalse(AppUpdatePolicy.snoozed(6, 6, 100, 100))
     }
 
+    @Test fun playChecksAgainSoonInsteadOfWaitingHalfAnHour() {
+        assertEquals(15_000L, AppUpdatePolicy.autoCheckGapMs(true))
+        assertEquals(60_000L, AppUpdatePolicy.foregroundPollMs(true))
+        assertEquals(30 * 60_000L, AppUpdatePolicy.autoCheckGapMs(false))
+    }
+
+    @Test fun snoozeOnlySuppressesSameVersionAutomaticPrompt() {
+        assertFalse(AppUpdatePolicy.shouldPrompt(7, 7, 100, 99, false))
+        assertTrue(AppUpdatePolicy.shouldPrompt(8, 7, 100, 99, false))
+        assertTrue(AppUpdatePolicy.shouldPrompt(7, 7, 100, 100, false))
+        assertTrue(AppUpdatePolicy.shouldPrompt(7, 7, 100, 99, true))
+    }
+
     @Test fun onlyPromptWhenStationaryAndDisconnected() {
         assertTrue(AppUpdatePolicy.safeToOffer(false, false, false, false, 0.0, true))
         assertFalse(AppUpdatePolicy.safeToOffer(true, false, false, false, 0.0, true))
