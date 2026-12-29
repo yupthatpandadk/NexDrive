@@ -11,6 +11,8 @@ on:
       - '.github/workflows/build-play.yml'
       - 'scripts/check_play_bundle.py'
       - 'scripts/check_play_source.py'
+      - 'scripts/play_internal.py'
+      - 'scripts/test_play_internal.py'
       - 'PRIVACY.md'
   push:
     branches: [main]
@@ -22,13 +24,19 @@ on:
       - '.github/workflows/build-play.yml'
       - 'scripts/check_play_bundle.py'
       - 'scripts/check_play_source.py'
+      - 'scripts/play_internal.py'
+      - 'scripts/test_play_internal.py'
       - 'PRIVACY.md'
   workflow_dispatch:
     inputs:
       version_code:
-        description: "New Google Play versionCode (greater than every previously uploaded version)"
+        description: "Manual versionCode (required for release builds; optional override for internal testing)"
         type: string
-        required: true
+        required: false
+      publish_internal:
+        description: "Build, sign and deliver ONLY to the Google Play internal test track (no public release)"
+        type: boolean
+        default: false
       build_signed_bundle:
         description: "Build production AAB with the dedicated Play upload key (otherwise compile/test only)"
         type: boolean
@@ -60,9 +68,62 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.14.4
+      - name: Check tracked source for exposed credentials
+        run: python3 scripts/check_play_source.py
+      - name: Test internal publishing safeguards
+        run: python3 -m unittest discover -s scripts -p 'test_play_internal.py' -v
+      - name: Select internal or manual build mode
+        env:
+          INTERNAL_CANDIDATE: ${{ github.ref == 'refs/heads/main' && vars.NEXDRIVE_AUTO_INTERNAL != 'false' && ((github.event_name == 'push' && !contains(github.event.head_commit.message, '[play-unsigned]') && !contains(github.event.head_commit.message, '[skip-internal]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_internal)) }}
+          REQUEST_INTERNAL: ${{ inputs.publish_internal || false }}
+          REQUESTED_CODE: ${{ inputs.version_code || '' }}
+          BUILD_SIGNED: ${{ inputs.build_signed_bundle || false }}
+          BUILD_UNSIGNED: ${{ inputs.build_unsigned_bundle || false }}
+          HAS_INTERNAL_CREDENTIALS: ${{ github.ref == 'refs/heads/main' && secrets.GOOGLE_PLAY_INTERNAL_CREDENTIALS != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_SIGNED" == true && "$BUILD_UNSIGNED" == true ]] ||
+             [[ "$REQUEST_INTERNAL" == true && ( "$BUILD_SIGNED" == true || "$BUILD_UNSIGNED" == true ) ]]; then
+            echo "::error::Select only one build/publish mode."
+            exit 1
+          fi
+          if [[ "$INTERNAL_CANDIDATE" == true && "$HAS_INTERNAL_CREDENTIALS" == true ]]; then
+            echo "AUTO_INTERNAL=true" >> "$GITHUB_ENV"
+          else
+            if [[ "$REQUEST_INTERNAL" == true ]]; then
+              echo "::error::Internal publishing requires main, an enabled internal workflow and GOOGLE_PLAY_INTERNAL_CREDENTIALS."
+              exit 1
+            fi
+            echo "AUTO_INTERNAL=false" >> "$GITHUB_ENV"
+            if [[ "$INTERNAL_CANDIDATE" == true ]]; then
+              echo "::notice::Internal upload not configured; running regular Play checks only."
+            fi
+            if [[ ( "$BUILD_SIGNED" == true || "$BUILD_UNSIGNED" == true ) && -z "$REQUESTED_CODE" ]]; then
+              echo "::error::Enter the approved versionCode for a manual bundle."
+              exit 1
+            fi
+            code=${REQUESTED_CODE:-1}
+            [[ "$code" =~ ^[1-9][0-9]{0,9}$ ]] && (( code <= 2100000000 )) || { echo "::error::Invalid Google Play versionCode"; exit 1; }
+            echo "PLAY_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          fi
+      - name: Install Google Play API client
+        if: env.AUTO_INTERNAL == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nexdrive-play-api"
+          "$RUNNER_TEMP/nexdrive-play-api/bin/python" -m pip install --disable-pip-version-check 'google-auth[requests]==2.63.7'
+      - name: Select the next Play versionCode
+        if: env.AUTO_INTERNAL == 'true'
+        env:
+          GOOGLE_PLAY_INTERNAL_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_INTERNAL_CREDENTIALS }}
+          REQUESTED_CODE: ${{ inputs.version_code || '' }}
+        run: |
+          set -euo pipefail
+          code=$("$RUNNER_TEMP/nexdrive-play-api/bin/python" scripts/play_internal.py next-version --requested "$REQUESTED_CODE")
+          [[ "$code" =~ ^[1-9][0-9]{0,9}$ ]] && (( code <= 2100000000 )) || { echo "::error::Invalid Google Play versionCode"; exit 1; }
+          echo "PLAY_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "Internal test version: $code"
       - name: Validate inputs and prepare release notes
         env:
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
           BUILD_SIGNED: ${{ inputs.build_signed_bundle || false }}
           BUILD_UNSIGNED: ${{ inputs.build_unsigned_bundle || false }}
         run: |
@@ -72,7 +133,9 @@ jobs:
           mkdir -p app/src/main/assets
           # Release notes must be reviewed with the owner and belong to this exact Play version code.
           NOTES="docs/play-releases/$PLAY_VERSION_CODE.md"
-          if [[ -s "$NOTES" ]]; then
+          if [[ "$AUTO_INTERNAL" == true ]]; then
+            printf '### Improved\n- Intern testversion. Endelig ændringsliste og offentlig udgivelse godkendes separat.\n' > app/src/main/assets/whatsnew.md
+          elif [[ -s "$NOTES" ]]; then
             cp "$NOTES" app/src/main/assets/whatsnew.md
           else
             : > app/src/main/assets/whatsnew.md
@@ -83,26 +146,20 @@ jobs:
           fi
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Require the built-in Mapbox token for a bundle
-        if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && (inputs.build_signed_bundle || inputs.build_unsigned_bundle))) }}
+        if: ${{ env.AUTO_INTERNAL == 'true' || (github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && (inputs.build_signed_bundle || inputs.build_unsigned_bundle)))) }}
         run: |
           [[ "$MAPBOX_PUBLIC_TOKEN" == pk.* ]] || { echo "::error::Add the MAPBOX_PUBLIC_TOKEN secret (a public token starting pk.) under Settings > Secrets and variables > Actions"; exit 1; }
-      - name: Check tracked source for exposed credentials
-        run: python3 scripts/check_play_source.py
       - name: Compile and run Play unit tests
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:lintPlayDebug
       - name: Build unsigned Play AAB for offline signing
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: gradle -PwithPlay -PplayUnsignedForLocalSigning=true "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
       - name: Check unsigned bundle manifest and native library alignment
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
-        env:
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: |
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
@@ -121,12 +178,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[play-unsigned]')) || (github.event_name == 'workflow_dispatch' && inputs.build_unsigned_bundle)) }}
         with:
-          name: NexDrive-Play-UNSIGNED-${{ inputs.version_code || '1' }}
+          name: NexDrive-Play-UNSIGNED-${{ env.PLAY_VERSION_CODE }}
           path: unsigned-play-dist/
           if-no-files-found: error
           retention-days: 7
       - name: Restore dedicated Play upload key
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        if: ${{ env.AUTO_INTERNAL == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle) }}
         env:
           PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
@@ -140,20 +197,18 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/nexdrive-play-upload.jks" -storepass:env PLAY_UPLOAD_STORE_PASSWORD -alias "$PLAY_UPLOAD_KEY_ALIAS" > /dev/null
           echo "PLAY_UPLOAD_KEYSTORE=$RUNNER_TEMP/nexdrive-play-upload.jks" >> "$GITHUB_ENV"
       - name: Build signed Play AAB
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        if: ${{ env.AUTO_INTERNAL == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle) }}
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
           PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: gradle -PwithPlay "-PplayVersionCode=$PLAY_VERSION_CODE" :app:bundlePlayRelease
       - name: Check signature, manifest and native library alignment
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        if: ${{ env.AUTO_INTERNAL == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle) }}
         env:
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
-          PLAY_VERSION_CODE: ${{ inputs.version_code || '1' }}
         run: |
           set -euo pipefail
           AAB=$(find app/build/outputs/bundle/playRelease -maxdepth 1 -name '*.aab' -print -quit)
@@ -176,11 +231,19 @@ jobs:
           cp "$AAB" "play-dist/NexDrive-play-$PLAY_VERSION_CODE.aab"
           sha256sum play-dist/*.aab > play-dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle }}
+        if: ${{ env.AUTO_INTERNAL == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.build_signed_bundle) }}
         with:
-          name: NexDrive-Play-${{ inputs.version_code || '1' }}
+          name: NexDrive-Play-${{ env.PLAY_VERSION_CODE }}
           path: play-dist/
           if-no-files-found: error
+      - name: Publish verified bundle to internal testing only
+        if: env.AUTO_INTERNAL == 'true'
+        env:
+          GOOGLE_PLAY_INTERNAL_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_INTERNAL_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          sha256sum --check play-dist/SHA256SUMS.txt
+          "$RUNNER_TEMP/nexdrive-play-api/bin/python" scripts/play_internal.py publish --bundle "play-dist/NexDrive-play-$PLAY_VERSION_CODE.aab" --version "$PLAY_VERSION_CODE" --revision "$GITHUB_SHA"
       - name: Delete temporary key
         if: always()
         run: rm -f "$RUNNER_TEMP/nexdrive-play-upload.jks"
