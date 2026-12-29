@@ -455,6 +455,8 @@ internal object PreferenceKeys {
     const val EV_PCT_CARD = "evpctcard"
     const val EV_CHARGE_PCT = "evcharge"
     const val EV_MIN_ARRIVE = "evminarr"
+    /** Android Auto: charging stops the battery needs are added to the route by themselves. */
+    const val EV_AUTO_STOPS = "evautostops"
 }
 
 /**

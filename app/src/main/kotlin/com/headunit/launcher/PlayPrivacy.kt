@@ -41,6 +41,9 @@ object PlayPrivacy {
     fun explainMedia(context: Context, onContinue: () -> Unit) =
         explain(context, R.string.privacy_media_title, R.string.privacy_media_message, onContinue)
 
+    fun explainBattery(context: Context, onContinue: () -> Unit) =
+        explain(context, R.string.privacy_battery_title, R.string.privacy_battery_message, onContinue)
+
     fun showPolicy(context: Context) {
         if (BuildConfig.STORE == "play" && RouteSync.phoneRestricted) return
         dismissDisclosure()
