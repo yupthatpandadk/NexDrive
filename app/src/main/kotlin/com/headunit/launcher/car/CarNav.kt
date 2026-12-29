@@ -110,6 +110,8 @@ object CarLayout {
 }
 
 class CarHolder(val carContext: CarContext) {
+    /** Starts reading the car's battery level (called again once that has been allowed). */
+    var startEnergy: (() -> Unit)? = null
     var engine: NavEngine? = null
     var map: MapBinding? = null
 }
@@ -125,6 +127,22 @@ class CarNavSession : Session() {
     private val main = Handler(Looper.getMainLooper())
     private var carSensors: CarSensors? = null
     private var carLocationListener: OnCarDataAvailableListener<CarHardwareLocation>? = null
+    private var carInfo: androidx.car.app.hardware.info.CarInfo? = null
+    private var energyListener: OnCarDataAvailableListener<androidx.car.app.hardware.info.EnergyLevel>? = null
+
+    /** The car's own battery level, for charging stops (not every car shares it: the level typed on the phone is used then). */
+    private fun startEnergy() {
+        if (energyListener != null || carContext.carAppApiLevel < 3 || !hasCarFuel(carContext)) return
+        try {
+            val info = carContext.getCarService(CarHardwareManager::class.java).carInfo
+            val listener = OnCarDataAvailableListener<androidx.car.app.hardware.info.EnergyLevel> { data ->
+                fun ok(v: CarValue<Float>): Float? = if (v.status == CarValue.STATUS_SUCCESS) v.value else null
+                holder.engine?.onCarEnergy(ok(data.batteryPercent), ok(data.fuelPercent))
+            }
+            info.addEnergyLevelListener(androidx.core.content.ContextCompat.getMainExecutor(carContext), listener)
+            carInfo = info; energyListener = listener
+        } catch (e: Exception) { android.util.Log.w("CarNav", "Car battery level unavailable", e) }
+    }
 
     override fun onNewIntent(intent: Intent) { takeNav(intent) }
 
@@ -318,6 +336,8 @@ class CarNavSession : Session() {
                     if (listener != null && sensors != null) sensors.removeCarHardwareLocationListener(listener)
                 } catch (e: Exception) { }
                 carLocationListener = null; carSensors = null
+                try { energyListener?.let { carInfo?.removeEnergyLevelListener(it) } } catch (e: Exception) { }
+                energyListener = null; carInfo = null
                 try { carContext.applicationContext.unregisterComponentCallbacks(phoneThemeWatch) } catch (e: Exception) { }
                 pendingNavWaitToken++
                 pendingNavWait?.interrupt()
@@ -421,6 +441,9 @@ class CarNavSession : Session() {
                 carLocationListener = listener
             }
         } catch (e: Exception) { android.util.Log.w("CarNav", "Car GPS unavailable; using phone location", e) }
+        holder.startEnergy = { startEnergy() }
+        engine.onCarNotice = { text -> try { androidx.car.app.CarToast.makeText(carContext, text, androidx.car.app.CarToast.LENGTH_LONG).show() } catch (e: Exception) { } }
+        startEnergy()
         // the location service runs the whole time the map is on Android Auto, not only during a route: without it, driving with
         // no route and the phone locked, Android could hold back location updates, and the arrow froze or stayed where the drive
         // began, such as at home (timblr1989, #214)
@@ -1681,6 +1704,7 @@ class NearbyScreen(carContext: CarContext, private val holder: CarHolder, privat
             if (n.place.sub.isNotBlank()) r.addText(n.place.sub)
             r.setOnClickListener(parkedClick(parkedOnly) action@{
                 val en = holder.engine ?: return@action
+                if (kind == "charging" && (addAsStop || en.driving())) en.pickedCharger(n.place)
                 if (n.place.web.startsWith("folder:")) {
                     screenManager.push(NearbyScreen(carContext, holder, kind.substringBefore(':') + ":" + n.place.web.removePrefix("folder:"), parkedOnly, addAsStop))
                     return@action
@@ -1750,6 +1774,11 @@ internal class DrivingStopsScreen(ctx: CarContext, private val holder: CarHolder
     }
 }
 
+/** Android Auto's own permission for the car's battery and fuel level. */
+internal const val CAR_FUEL = "com.google.android.gms.permission.CAR_FUEL"
+internal fun hasCarFuel(ctx: android.content.Context): Boolean =
+    androidx.core.content.ContextCompat.checkSelfPermission(ctx, CAR_FUEL) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
 /**
  * Quick settings on the car: voice guidance, day / night, what shows on the map and the route options, without picking up the phone.
  * They're the app's own settings (the phone shows the same).
@@ -1798,6 +1827,22 @@ class CarSettingsScreen(carContext: CarContext, private val holder: CarHolder, p
         if (e != null && e.route != null && !e.previewing) rows += Row.Builder().setTitle(L.t("Other routes"))
             .addText(L.t("Show other ways to go on the map"))
             .setOnClickListener { screenManager.push(AltRoutesScreen(carContext, holder)) }.build()
+        // electric: charging stops added by themselves
+        if (e != null && e.isEv) {
+            if (e.autoStops.isNotEmpty()) rows += Row.Builder().setTitle(L.t("Remove the added charging stops"))
+                .addText(e.autoStops.joinToString(" › ") { it.name })
+                .setOnClickListener { e.removeAutoStops(); screenManager.pop() }.build()
+            rows += toggleRow("Add charging stops automatically", PreferenceKeys.EV_AUTO_STOPS, true, null)
+            if (carContext.carAppApiLevel >= 3) {
+                if (hasCarFuel(carContext)) rows += Row.Builder().setTitle(L.t("Battery"))
+                    .addText(e.carBatteryPct?.let { L.t("{0}% from the car", it) } ?: L.t("The car hasn't shared its battery level")).build()
+                else rows += Row.Builder().setTitle(L.t("Read the battery level from the car"))
+                    .addText(carContext.getString(R.string.car_parked_only))
+                    .setOnClickListener(ParkedOnlyOnClickListener.create {
+                        try { carContext.requestPermissions(listOf(CAR_FUEL)) { _, _ -> holder.startEnergy?.invoke(); invalidate() } } catch (x: Exception) { }
+                    }).build()
+            }
+        }
         // 2D / 3D (its button gives way to Settings while navigating)
         // (the title stays the same whichever it is: Android Auto only keeps its place in a list when no row's title changes,
         // and went back to the top of the list after this one was tapped)

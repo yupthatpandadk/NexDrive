@@ -1273,6 +1273,13 @@ private fun FuelSection(prefs: Prefs, engine: NavEngine) {
         SToggle(prefs, L.t("Temperature-based consumption estimate"), PreferenceKeys.EV_WEATHER, false, L.t("Optional approximation from current outdoor temperature; not a live battery reading"))
         SToggle(prefs, L.t("Battery estimate on the trip card"), PreferenceKeys.EV_PCT_CARD, true, L.t("Roughly how much battery you'll arrive with, on the phone and Android Auto. It's worked out from your settings, not read from the car"))
         SToggle(prefs, L.t("Show petrol stations too"), PreferenceKeys.EV_SHOW_FUEL, false, L.t("The Fuel button on the map page (on the phone and Android Auto). Off: Charging takes its place"))
+        // Android Auto: the stops a trip needs, added by themselves, from the car's own battery level where it shares it
+        SToggle(prefs, L.t("Add charging stops automatically"), PreferenceKeys.EV_AUTO_STOPS, true, L.t("On Android Auto, when the battery won't last: fast chargers from your chosen networks are added to the route while you drive"))
+        var fuelOk by remember { mutableStateOf(com.headunit.launcher.car.hasCarFuel(ctx)) }
+        val askFuel = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { fuelOk = it }
+        SItem(L.t("Read the battery level from the car"), L.t(if (fuelOk) "Allowed. Used on Android Auto, if your car shares it" else "On Android Auto, if your car shares it. Otherwise the level you set for the trip is used")) {
+            if (!fuelOk) SButton(L.t("Allow")) { com.headunit.launcher.PlayPrivacy.explainBattery(ctx) { try { askFuel.launch(com.headunit.launcher.car.CAR_FUEL) } catch (e: Exception) { } } }
+        }
         // the charging networks you use, and where charger locations come from
         var pickNets by remember { mutableStateOf(false) }
         SItem(L.t("Charging providers"), com.headunit.launcher.ChargeProviders.summary(prefs), onClick = { pickNets = true }) { SButton(L.t("Choose")) { pickNets = true } }
