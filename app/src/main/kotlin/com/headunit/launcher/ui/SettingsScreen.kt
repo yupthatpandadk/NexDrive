@@ -1281,6 +1281,14 @@ private fun FuelSection(prefs: Prefs, engine: NavEngine) {
         SFieldItem(L.t("Open Charge Map key (optional)"), prefs.s(com.headunit.launcher.ChargeProviders.OCM_KEY, ""),
             L.t("Free from openchargemap.org (sign in, then My profile › My apps): many more chargers, with their network and power"), placeholder = L.t("Paste the key here")) { prefs.put(com.headunit.launcher.ChargeProviders.OCM_KEY, it.trim()) }
         if (pickNets) ChargeProviderDialog(prefs) { pickNets = false }
+        val currencyCode = moneyCurrency(prefs).currencyCode
+        com.headunit.launcher.ChargeProviders.all.filter { it.id in com.headunit.launcher.ChargeProviders.selected(prefs) }.forEach { network ->
+            val tariff = com.headunit.launcher.ChargeProviders.tariffKey(network.id, currencyCode)
+            SFieldItem(L.t("{0} tariff ({1}/kWh)", network.name, currencyCode), prefs.s(tariff, ""),
+                L.t("Your actual per-kWh rate, including subscription discounts. Leave blank if unknown."), number = true) {
+                prefs.put(tariff, num(it).take(7))
+            }
+        }
         if (mi) SFieldItem(L.t("Efficiency (miles per kWh)"), prefs.s(PreferenceKeys.EVMPK, ""), placeholder = L.t("e.g. 3.5"), number = true) { s -> prefs.put(PreferenceKeys.EVMPK, num(s).take(5)) }
         else SFieldItem(L.t("Efficiency (km per kWh)"), prefs.s(PreferenceKeys.EVMPK, "").toDoubleOrNull()?.let { fmt1(it * 1.609344) } ?: "", placeholder = L.t("e.g. 5.6"), number = true) { s ->
             prefs.put(PreferenceKeys.EVMPK, num(s).toDoubleOrNull()?.takeIf { it > 0 }?.let { String.format(java.util.Locale.US, "%.3f", it / 1.609344) } ?: "")

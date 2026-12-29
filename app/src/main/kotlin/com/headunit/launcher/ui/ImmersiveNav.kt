@@ -786,7 +786,7 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: 
             }
         }
 
-        if (previewing) RoutePreview(engine)
+        if (previewing) RoutePreview(engine, onOfflineArea)
         // the arrival moment: the summary slides up from the bottom while the camera swoops down to the destination
         val curArr = engine.arrival
         val lastArr = remember { mutableStateOf(curArr) }

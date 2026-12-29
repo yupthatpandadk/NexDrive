@@ -18,6 +18,7 @@ object ChargeProviders {
     const val ROUTE_KEY = "evroutechargers"
     /** Open Charge Map's free API key (optional): more chargers, with their network and power. */
     const val OCM_KEY = "ocmkey"
+    fun tariffKey(provider: String, currency: String) = "evtariff_${provider}_${currency}"
 
     val all = listOf(
         ChargeProvider("tesla", "Tesla Supercharger", listOf("tesla", "supercharger")),

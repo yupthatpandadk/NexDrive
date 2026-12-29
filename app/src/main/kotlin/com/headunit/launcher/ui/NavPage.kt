@@ -136,7 +136,7 @@ internal fun viaOf(r: com.headunit.launcher.Route): String {
 
 /** Journey overview: route options plus a Start button that fills up and starts by itself after 5 s. */
 @Composable
-internal fun BoxScope.RoutePreview(engine: NavEngine) {
+internal fun BoxScope.RoutePreview(engine: NavEngine, onOfflineArea: () -> Unit = {}) {
     val c = LocalVw.current
     val rs = engine.routes.take(3)
     if (rs.isEmpty()) return
@@ -261,7 +261,7 @@ internal fun BoxScope.RoutePreview(engine: NavEngine) {
         val eco = engine.prefs.b(PreferenceKeys.ROUTE_ECO, false)
         Pill(if (eco) L.t("Eco route ✓") else L.t("Eco route"), eco, { engine.prefs.put(PreferenceKeys.ROUTE_ECO, !eco); engine.rerouteForSettings() })
     }
-    if (ev && engine.prefs.b(PreferenceKeys.SMARTFUEL, true)) EvPlanRow(engine) else FuelSuggestionRow(engine)
+    if (ev && engine.prefs.b(PreferenceKeys.SMARTFUEL, true)) EvPlanRow(engine, onOfflineArea) else FuelSuggestionRow(engine)
     // landscape: everything in one row. Portrait (narrow): destination on top, the route choices across, Start underneath.
     val narrowP = conf.screenWidthDp < 720 || sideways
     val destPart: @Composable (Modifier) -> Unit = { m ->
@@ -941,7 +941,7 @@ private fun StepPill(text: String, step: () -> Unit, done: () -> Unit) {
 
 /** Planning stays in the handset preview, disconnected from projection. No prompts during driving. */
 @Composable
-private fun EvPlanRow(engine: NavEngine) {
+private fun EvPlanRow(engine: NavEngine, onOfflineArea: () -> Unit) {
     val c = LocalVw.current
     var show by remember(engine.route) { mutableStateOf(false) }
     val allowed = engine.canPlanEv()
@@ -966,6 +966,7 @@ private fun EvPlanRow(engine: NavEngine) {
         title = { Text(L.t("EV trip planner")) },
         text = {
             Column(Modifier.heightIn(max = 370.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EvOfflineCheck(engine) { show = false; onOfflineArea() }
                 if (engine.hasAppliedEvPlan) Text(L.t("Charging stops added. Check reserve and charger availability on the updated route."))
                 else if (engine.evPlanBusy) Text(L.t("Finding charging stops…"))
                 if (engine.evPlanMessage.isNotBlank()) Text(engine.evPlanMessage)
@@ -981,9 +982,20 @@ private fun EvPlanRow(engine: NavEngine) {
                         Text(L.t("Arrive {0}% · charge to {1}% · about {2} min · station {3} kW",
                             stop.arrive, stop.chargeTo, kotlin.math.ceil(stop.minutes).toInt(), stop.station.kw))
                     }
-                    val rate = pricePence(engine.prefs.s(PreferenceKeys.EVPPK, ""), true, engine.prefs)
-                    if (rate != null && rate >= 0 && plan.stops.isNotEmpty())
-                        Text(L.t("Estimated en-route charging: {0}", formatMoney(engine.prefs, plan.energy * rate / 100)))
+                    if (plan.stops.isNotEmpty()) {
+                        val currency = moneyCurrency(engine.prefs).currencyCode
+                        val charges = plan.stops.map { stop ->
+                            val provider = com.headunit.launcher.ChargeProviders.providerOf(draft.stations[stop.station.id])
+                            provider?.let { engine.prefs.s(com.headunit.launcher.ChargeProviders.tariffKey(it.id, currency), "") }
+                                ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.times(stop.kwh)
+                        }
+                        val fallback = pricePence(engine.prefs.s(PreferenceKeys.EVPPK, ""), true, engine.prefs)
+                        if (charges.all { it != null })
+                            Text(L.t("Estimated cost using your network tariffs: {0}", formatMoney(engine.prefs, charges.filterNotNull().sum())))
+                        else if (fallback != null && fallback.isFinite() && fallback >= 0)
+                            Text(L.t("Estimated en-route charging: {0}", formatMoney(engine.prefs, plan.energy * fallback / 100)))
+                        else Text(L.t("Enter your charging tariff in Settings for a cost estimate."))
+                    }
                     Text(L.t("Estimates only. Check connectors, access, tariffs and charger availability. Battery is not read from the car."), fontSize = 12.sp)
                     if (plan.stops.isNotEmpty() && !engine.evPlanBusy && !engine.busy)
                         Pill(L.t("Alternative plan"), false, { engine.alternativeEvPlan() })
@@ -997,4 +1009,33 @@ private fun EvPlanRow(engine: NavEngine) {
         },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { show = false }) { Text(L.t("Close")) } },
     )
+}
+
+/** Local bounding-box check, deliberately not a promise of routable offline roads. */
+@Composable
+private fun EvOfflineCheck(engine: NavEngine, openMaps: () -> Unit) {
+    val r = engine.route ?: return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val c = LocalVw.current
+    val result by androidx.compose.runtime.produceState<String?>(null, r, engine.packRev) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val regions = com.headunit.launcher.OfflineRouter.installedIds(ctx)
+                val boxes = regions.mapNotNull { com.headunit.launcher.OfflineRouter.bounds(ctx, it) }
+                val sample = com.headunit.launcher.RouteExtras.line(r, 0.0, r.len, 10000.0, 100)
+                when {
+                    regions.isEmpty() -> "No downloaded route maps. Download the countries on your trip."
+                    boxes.isEmpty() || sample.isEmpty() -> "Offline route coverage could not be checked."
+                    sample.any { p -> boxes.none { com.headunit.launcher.OfflineRouter.contains(it, p) } } ->
+                        "Parts of this journey may be outside your downloaded maps. Review the countries on your route."
+                    else -> "Sampled route points are inside downloaded map bounds; offline routing is not guaranteed."
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                "Offline route coverage could not be checked."
+            }
+        }
+    }
+    result?.let { Text(L.t(it), color = c.sub, fontSize = 12.sp) }
+    Pill(L.t("Review offline maps"), false, openMaps)
 }
