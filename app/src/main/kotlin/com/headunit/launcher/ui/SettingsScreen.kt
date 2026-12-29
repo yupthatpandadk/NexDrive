@@ -1258,6 +1258,19 @@ private fun FuelSection(prefs: Prefs, engine: NavEngine) {
         if (showAu) SFieldItem(L.t("FuelCheck API secret"), prefs.s(PreferenceKeys.NSW_FUEL_SECRET, ""), placeholder = L.t("Paste the API secret"), password = true) { prefs.put(PreferenceKeys.NSW_FUEL_SECRET, it.trim()) }
     }
     if (prefs.s(PreferenceKeys.FUEL_TYPE, "E10") == "EV") SGroup(L.t("Your electric car"), footer = L.t("With the efficiency and price filled in, each route shows roughly what it will cost to charge for. The efficiency and battery size also give the battery estimate on the trip card and the charging stop suggestions (set your battery level on the route options).")) {
+        SFieldItem(L.t("Vehicle profile"), prefs.s(PreferenceKeys.EV_PROFILE, ""), placeholder = L.t("Your car model")) { prefs.put(PreferenceKeys.EV_PROFILE, it.take(80)) }
+        SItem(L.t("VW ID. Buzz Pro (2022–23)"), L.t("77 kWh · up to 170 kW · editable consumption estimate")) {
+            SButton(L.t("Use profile")) {
+                prefs.put(PreferenceKeys.EV_PROFILE, "VW ID. Buzz Pro (2022–23)")
+                prefs.put(PreferenceKeys.EV_BATTERY_KWH, "77")
+                prefs.put(PreferenceKeys.EV_MAX_DC, "170")
+                // Planning consumption, not the manufacturer's official consumption.
+                prefs.put(PreferenceKeys.EVMPK, "2.705")
+            }
+        }
+        SFieldItem(L.t("Maximum DC charging power (kW)"), prefs.s(PreferenceKeys.EV_MAX_DC, "100"), L.t("Vehicle limit, not the station rating"), number = true) { prefs.put(PreferenceKeys.EV_MAX_DC, num(it).take(4)) }
+        SFieldItem(L.t("Charge target (%)"), prefs.s(PreferenceKeys.EV_CHARGE_TARGET, "80"), L.t("Planning target at each stop (65–95%)"), number = true) { prefs.put(PreferenceKeys.EV_CHARGE_TARGET, it.filter { c -> c.isDigit() }.take(2)) }
+        SToggle(prefs, L.t("Temperature-based consumption estimate"), PreferenceKeys.EV_WEATHER, false, L.t("Optional approximation from current outdoor temperature; not a live battery reading"))
         SToggle(prefs, L.t("Battery estimate on the trip card"), PreferenceKeys.EV_PCT_CARD, true, L.t("Roughly how much battery you'll arrive with, on the phone and Android Auto. It's worked out from your settings, not read from the car"))
         SToggle(prefs, L.t("Show petrol stations too"), PreferenceKeys.EV_SHOW_FUEL, false, L.t("The Fuel button on the map page (on the phone and Android Auto). Off: Charging takes its place"))
         // the charging networks you use, and where charger locations come from

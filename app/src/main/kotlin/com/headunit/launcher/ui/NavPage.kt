@@ -145,7 +145,7 @@ internal fun BoxScope.RoutePreview(engine: NavEngine) {
     val progress = remember { Animatable(0f) }
     // planning an arrive-by trip (or having the picker open) stops the countdown: you are not leaving now
     var arriveBy by remember { mutableStateOf(false) }
-    val hold = arriveBy || engine.flyingOver || engine.planned?.dest?.let { p -> engine.dest?.let { d -> Geo.dist(p.pos, d.pos) < 50.0 } } == true
+    val hold = (engine.isEv && engine.prefs.b(PreferenceKeys.SMARTFUEL, true)) || arriveBy || engine.flyingOver || engine.planned?.dest?.let { p -> engine.dest?.let { d -> Geo.dist(p.pos, d.pos) < 50.0 } } == true
     val autoStart = engine.prefs.b(PreferenceKeys.AUTO_START_ROUTE, true)
     val countdownMs = engine.prefs.i(PreferenceKeys.AUTO_START_SECONDS, 10).coerceIn(3, 30) * 1000
     LaunchedEffect(engine.active, engine.routes, hold, autoStart, countdownMs) {
@@ -261,7 +261,7 @@ internal fun BoxScope.RoutePreview(engine: NavEngine) {
         val eco = engine.prefs.b(PreferenceKeys.ROUTE_ECO, false)
         Pill(if (eco) L.t("Eco route ✓") else L.t("Eco route"), eco, { engine.prefs.put(PreferenceKeys.ROUTE_ECO, !eco); engine.rerouteForSettings() })
     }
-    FuelSuggestionRow(engine)
+    if (ev && engine.prefs.b(PreferenceKeys.SMARTFUEL, true)) EvPlanRow(engine) else FuelSuggestionRow(engine)
     // landscape: everything in one row. Portrait (narrow): destination on top, the route choices across, Start underneath.
     val narrowP = conf.screenWidthDp < 720 || sideways
     val destPart: @Composable (Modifier) -> Unit = { m ->
@@ -937,4 +937,64 @@ private fun StepPill(text: String, step: () -> Unit, done: () -> Unit) {
             .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp) }
+}
+
+/** Planning stays in the handset preview, disconnected from projection. No prompts during driving. */
+@Composable
+private fun EvPlanRow(engine: NavEngine) {
+    val c = LocalVw.current
+    var show by remember(engine.route) { mutableStateOf(false) }
+    val allowed = engine.canPlanEv()
+    val draft = engine.evDraft?.takeIf { it.route === engine.route && it.destination == engine.dest && it.via == engine.via }
+    LaunchedEffect(engine.route) { engine.refreshEvPlan() }
+    if (!allowed) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(L.t("EV trip planner"), color = c.text, fontWeight = FontWeight.SemiBold)
+            Text(when {
+                engine.hasAppliedEvPlan -> L.t("Charging stops added")
+                engine.evPlanBusy -> L.t("Finding charging stops…")
+                draft != null -> L.t("{0} stops · estimated arrival {1}%", draft.plan.stops.size, draft.plan.arrive)
+                else -> L.t("Estimate charging stops and journey time")
+            }, color = c.sub, fontSize = 12.sp)
+        }
+        Pill(L.t("Plan"), false, { show = true; if (draft == null && !engine.hasAppliedEvPlan && !engine.evPlanBusy) engine.calculateEvPlan() })
+    }
+    if (show && allowed) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { show = false },
+        title = { Text(L.t("EV trip planner")) },
+        text = {
+            Column(Modifier.heightIn(max = 370.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (engine.hasAppliedEvPlan) Text(L.t("Charging stops added. Check reserve and charger availability on the updated route."))
+                else if (engine.evPlanBusy) Text(L.t("Finding charging stops…"))
+                if (engine.evPlanMessage.isNotBlank()) Text(engine.evPlanMessage)
+                if (draft != null) {
+                    val plan = draft.plan
+                    val total = kotlin.math.ceil(draft.route.time / 60 + plan.extraMinutes).toInt()
+                    Text(L.t("Estimated journey: {0} min · arrival {1}%", total, plan.arrive), fontWeight = FontWeight.Bold)
+                    if (draft.temp != null) Text(L.t("Temperature estimate: {0} °C", Math.round(draft.temp)))
+                    if (plan.stops.isEmpty()) Text(L.t("No charging stops needed with these estimates."))
+                    plan.stops.forEachIndexed { index, stop ->
+                        val n = draft.stations[stop.station.id]
+                        Text("${index+1}. ${n.place.name}", fontWeight = FontWeight.SemiBold)
+                        Text(L.t("Arrive {0}% · charge to {1}% · about {2} min · station {3} kW",
+                            stop.arrive, stop.chargeTo, kotlin.math.ceil(stop.minutes).toInt(), stop.station.kw))
+                    }
+                    val rate = pricePence(engine.prefs.s(PreferenceKeys.EVPPK, ""), true, engine.prefs)
+                    if (rate != null && rate >= 0 && plan.stops.isNotEmpty())
+                        Text(L.t("Estimated en-route charging: {0}", formatMoney(engine.prefs, plan.energy * rate / 100)))
+                    Text(L.t("Estimates only. Check connectors, access, tariffs and charger availability. Battery is not read from the car."), fontSize = 12.sp)
+                    if (plan.stops.isNotEmpty() && !engine.evPlanBusy && !engine.busy)
+                        Pill(L.t("Alternative plan"), false, { engine.alternativeEvPlan() })
+                } else if (!engine.evPlanBusy && !engine.hasAppliedEvPlan)
+                    Pill(L.t("Try again"), false, { engine.calculateEvPlan() })
+            }
+        },
+        confirmButton = {
+            if (draft != null && draft.plan.stops.isNotEmpty() && !engine.evPlanBusy && !engine.busy)
+                androidx.compose.material3.TextButton(onClick = { engine.applyEvPlan() }) { Text(L.t("Add charging stops")) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { show = false }) { Text(L.t("Close")) } },
+    )
 }

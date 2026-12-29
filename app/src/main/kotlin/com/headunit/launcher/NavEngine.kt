@@ -2952,7 +2952,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     private var routePlanRevision = 0L
 
     fun startRoute(to: Place, departInMin: Int = 0, keepVia: Boolean = false, startNow: Boolean = false, preferVia: String = "", fromTrack: Boolean = false,
-                   replacementStops: List<Place>? = null, fromSync: Boolean = false, parkedCarEdit: Boolean = false, onResult: ((Boolean) -> Unit)? = null) {
+                   replacementStops: List<Place>? = null, fromSync: Boolean = false, parkedCarEdit: Boolean = false, evPreviewEdit: Boolean = false, onResult: ((Boolean) -> Unit)? = null) {
         val originalDest = dest
         val originalStops = via.toList()
         val originalRoute = route
@@ -2964,6 +2964,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         fun stillCurrent(): Boolean = when {
             requestRevision != routePlanRevision -> false
             fromSync -> requestedStops != null && RouteSync.isCurrent(to, requestedStops)
+            evPreviewEdit -> canPlanEv() && route === originalRoute && dest == originalDest && via == originalStops &&
+                evDraft?.profile == evProfile(evTemperature())
             passengerEdit -> RouteSync.isConnectedCar(this) &&
                 (if (parkedCarEdit) route != null && route === originalRoute && previewing == originalPreview else driving()) &&
                 dest == originalDest && via == originalStops
@@ -3010,6 +3012,22 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 rs = rsAll
                 if (!stillCurrent()) return@launch
                 if (passengerEdit && usedOffline && OfflineRouter.endsShort) throw IllegalStateException("The offline map does not cover the updated trip")
+                if (evPreviewEdit) {
+                    val draft = evDraft ?: return@launch
+                    // Validate battery reserve against the actual rerouted geometry, not just the straight-line detour estimate.
+                    rs = rs.filter { updated ->
+                        var last = 0.0
+                        val chosen = draft.plan.stops.mapNotNull { stop ->
+                            val n = draft.stations[stop.station.id]
+                            val pr = RouteExtras.project(updated, n.place.pos, 500.0, last) ?: return@mapNotNull null
+                            last = pr.first
+                            stop.station.copy(offset = pr.first / 1000.0, detourKm = 0.0, detourMin = 0.0)
+                        }
+                        chosen.size == draft.plan.stops.size &&
+                            EvPlanner.plan(updated.len / 1000.0, draft.profile, chosen, chosen.size) != null
+                    }
+                    if (rs.isEmpty()) throw IllegalStateException("Updated route does not meet the battery reserve")
+                }
                 if (requestedStops != null) via = requestedStops
                 shortRoute = usedOffline && OfflineRouter.endsShort
                 if (shortRoute) toast(L.t("Your downloaded map ends before {0}: the route goes to the edge of it for now, and the rest is planned as soon as there's signal", to.name), 8000)
@@ -7172,12 +7190,145 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     }
 
     /** The battery level or the charge to arrive with changed on the route options: look again for a charging stop. */
-    fun refreshEvPlan() { val r = route ?: return; fuelSuggestion = null; suggestFuel(r) }
+    internal data class EvDraft(val route: Route, val destination: Place, val via: List<Place>,
+        val profile: EvProfile, val candidates: List<EvCandidate>, val stations: List<Nearby>, val plan: EvPlan, val temp: Double?)
+    internal var evDraft by mutableStateOf<EvDraft?>(null)
+        private set
+    var evPlanBusy by mutableStateOf(false)
+        private set
+    var evPlanMessage by mutableStateOf("")
+        private set
+    private var evJob: Job? = null
+    private var evRequest = 0L
+    private var evApplied: Pair<Place, List<Place>>? = null
+    val hasAppliedEvPlan: Boolean get() = evApplied?.let { it.first == dest && it.second == via } == true
+    fun canPlanEv(): Boolean = isEv && !isCar && !RouteSync.phoneRestricted && !RouteSync.carConnected() &&
+        previewing && simMode == 0 && (fix?.speed?.let { it.isFinite() && it >= 0.0 && it < 1.0 } ?: true)
+    private fun evProfile(temp: Double?): EvProfile = EvProfile(evBatteryKwh(),
+        evKwhPerKm() * 100.0 * EvProfile.weatherFactor(temp),
+        (prefs.s(PreferenceKeys.EV_MAX_DC, "100").toDoubleOrNull() ?: 100.0).coerceIn(50.0, 400.0),
+        prefs.i(PreferenceKeys.EV_CHARGE_PCT, 80).coerceIn(1, 100),
+        prefs.i(PreferenceKeys.EV_MIN_ARRIVE, 20).coerceIn(0, 60),
+        (prefs.s(PreferenceKeys.EV_CHARGE_TARGET, "80").toIntOrNull() ?: 80).coerceIn(65, 95))
+    private fun evTemperature() = if (prefs.b(PreferenceKeys.EV_WEATHER, false)) weather?.tempC else null
+    // Changing SOC or reserve invalidates estimates, but does not make an automatic network request.
+    fun refreshEvPlan() {
+        evRequest++; evJob?.cancel(); evDraft = null; evPlanBusy = false; evPlanMessage = ""
+        fuelSuggestion = null
+    }
+    fun calculateEvPlan() {
+        val r = route ?: return
+        val d = dest ?: return
+        if (!canPlanEv() || busy || evPlanBusy || hasAppliedEvPlan) return
+        refreshEvPlan()
+        val revision = evRequest
+        val prior = via.toList()
+        val temp = evTemperature()
+        val profile = evProfile(temp)
+        val maxStops = PassengerStopPolicy.MAX_STOPS - prior.size
+        evPlanBusy = true
+        evJob = scope.launch {
+            try {
+                if (shortRoute) { evPlanMessage = L.t("Download the remaining route maps before planning charging."); return@launch }
+                val direct = EvPlanner.plan(r.len / 1000.0, profile, emptyList(), maxStops)
+                if (direct != null) {
+                    evDraft = EvDraft(r, d, prior, profile, emptyList(), emptyList(), direct, temp)
+                    return@launch
+                }
+                if (maxStops <= 0 || !online()) {
+                    evPlanMessage = L.t("No charging plan: check your connection, battery and available stop slots."); return@launch
+                }
+                val stations = withContext(Dispatchers.IO) {
+                    val out = ArrayList<Nearby>()
+                    // Bounded queries across the route, rather than a single stop around the midpoint.
+                    val pieces = kotlin.math.ceil(r.len / 180_000.0).toInt().coerceIn(1, 12)
+                    val key = ocmKey()
+                    for (i in 0 until pieces) {
+                        if (!kotlinx.coroutines.currentCoroutineContext()[Job]!!.isActive) throw kotlinx.coroutines.CancellationException()
+                        val a = r.len * i / pieces; val b = r.len * (i+1) / pieces
+                        val line = RouteExtras.line(r, a, b, 2500.0, 65)
+                        if (line.size < 2) continue
+                        fun add(n: Nearby) {
+                            if (n.kw < 50 || !ChargeProviders.allows(n, prefs) ||
+                                !PassengerStopPolicy.canAdd(d, prior, n.place)) return
+                            // Known non-CCS-only records are not automatically suggested.
+                            if (n.extra.contains("CHAdeMO", true) && !n.extra.contains("CCS", true)) return
+                            val pr = RouteExtras.project(r, n.place.pos, 2500.0, a) ?: return
+                            if (pr.first !in a..b || out.any { Geo.dist(it.place.pos, n.place.pos) < 70.0 }) return
+                            out += n.copy(dist = pr.first, detourMin = detour(pr.second), ahead = true)
+                        }
+                        if (hasKey) try {
+                            TomTomRest.poiAlong(apiKey, "charging", line, 600).forEach { (n, _) -> add(n) }
+                        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                        if (key.isNotBlank()) try { OpenChargeMap.along(key, line, 1500).forEach { add(it) } }
+                            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                        if (out.count { it.dist in a..b } < 3) try { Overpass.nearbyAlong("charging", line, 1000).forEach { add(it) } }
+                            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                    }
+                    // Bound computation without dropping late-route stations: keep the best per local 3 km interval.
+                    out.groupBy { (it.dist / 3000).toInt() }.values.flatMap { group -> group.sortedByDescending { it.kw }.take(3) }.take(1200)
+                }
+                if (revision != evRequest || route !== r || dest != d || via != prior || !canPlanEv()) return@launch
+                val candidates = stations.mapIndexedNotNull { i, n ->
+                    val pr = RouteExtras.project(r, n.place.pos, 2500.0, (n.dist-1500).coerceAtLeast(0.0)) ?: return@mapIndexedNotNull null
+                    EvCandidate(i, n.dist / 1000.0, pr.second * 3 / 1000.0, n.detourMin.toDouble(), n.kw)
+                }
+                val plan = withContext(Dispatchers.Default) { EvPlanner.plan(r.len / 1000.0, profile, candidates, maxStops) }
+                if (revision != evRequest || route !== r || !canPlanEv()) return@launch
+                if (plan == null) evPlanMessage = L.t("No verified charging plan found. Check charge, networks and map coverage.")
+                else evDraft = EvDraft(r, d, prior, profile, candidates, stations, plan, temp)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (revision == evRequest) evPlanMessage = L.t("Charging plan unavailable. Try again.")
+            } finally { if (revision == evRequest) evPlanBusy = false }
+        }
+    }
+    fun alternativeEvPlan() {
+        val draft = evDraft ?: return
+        if (!canPlanEv() || busy || evPlanBusy || draft.route !== route || draft.plan.stops.isEmpty()) return
+        val excluded = draft.plan.stops.map { it.station.id }.toSet()
+        val revision = evRequest
+        evPlanBusy = true
+        evJob = scope.launch {
+            try {
+                val plan = withContext(Dispatchers.Default) {
+                    EvPlanner.plan(draft.route.len / 1000.0, draft.profile,
+                        draft.candidates.filterNot { it.id in excluded }, PassengerStopPolicy.MAX_STOPS - draft.via.size)
+                }
+                if (revision != evRequest || route !== draft.route || !canPlanEv()) return@launch
+                if (plan == null) evPlanMessage = L.t("No other complete charging plan found.")
+                else { evDraft = draft.copy(plan = plan); evPlanMessage = "" }
+            } finally { if (revision == evRequest) evPlanBusy = false }
+        }
+    }
+    fun applyEvPlan() {
+        val draft = evDraft ?: return
+        val d = dest ?: return
+        if (!canPlanEv() || busy || evPlanBusy || draft.route !== route || draft.destination != d ||
+            draft.via != via || draft.profile != evProfile(evTemperature()) || draft.plan.stops.isEmpty()) return
+        val ordered = ArrayList<Pair<Double, Place>>()
+        var last = 0.0
+        for (p in via) {
+            val pr = RouteExtras.project(draft.route, p.pos, 5000.0, last)
+            if (pr == null) { evPlanMessage = L.t("Could not preserve your existing stops."); return }
+            last = pr.first
+            ordered += last to p
+        }
+        for (stop in draft.plan.stops) ordered += stop.station.offset * 1000.0 to draft.stations[stop.station.id].place
+        val stops = ordered.sortedBy { it.first }.map { it.second }
+        if (!PassengerStopPolicy.valid(d, stops)) return
+        startRoute(d, departMin, keepVia = true, replacementStops = stops, evPreviewEdit = true, onResult = { ok ->
+            if (ok) { dest?.let { evApplied = it to via.toList() }; refreshEvPlan()
+                evPlanMessage = L.t("Charging stops added. Check reserve and charger availability on the updated route.")
+            } else evPlanMessage = L.t("Could not add charging stops; your original route is unchanged.")
+        })
+    }
 
     private fun suggestFuel(r: Route) {
         val fuel = prefs.s(PreferenceKeys.FUEL_TYPE, "E10")
         if (fuel != "EV" && r.len < 150_000) return
         var a = r.len * 0.35; var b = r.len * 0.75
+        if (fuel == "EV" && !isCar) return // Handset EV plans are explicitly requested in the stationary preview.
         // electric: a charger before the battery gets down to the charge you want to keep (Settings > Fuel), with the shortest
         // detour, and how much you'll have when you get there. Only when the trip needs one.
         if (fuel == "EV") {
