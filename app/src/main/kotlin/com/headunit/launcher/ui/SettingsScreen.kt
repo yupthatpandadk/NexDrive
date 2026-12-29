@@ -1793,6 +1793,7 @@ internal fun searchCountryValue(prefs: Prefs): String = if (prefs.s(PreferenceKe
  * Feedback: say what happened in a line or two, then send it as a GitHub issue (the browser opens with it filled in) or copy it to
  * paste anywhere (Reddit, a message). Either way the app version, unit, main settings and the last crash go with it.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FeedbackDialog(engine: NavEngine, onClose: () -> Unit) {
     val c = LocalVw.current
@@ -1805,7 +1806,8 @@ private fun FeedbackDialog(engine: NavEngine, onClose: () -> Unit) {
             Text(L.t("What happened, or what would you like? Where you were and what you tapped helps."), color = c.sub, fontSize = 14.sp)
             SField(note, { note = it.take(600) }, placeholder = L.t("e.g. Rerouted the wrong way near Southampton"), width = 516.dp, fill = true)
             Text(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_feedback) else L.t("Sent with it: the app version, your head unit, the main settings, your downloaded areas and the last crash (no places or API keys)."), color = c.sub, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            // (wraps: on a phone the last button was squeezed until only its first word showed, "Åbn" for "Åbn supportmail")
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SButton(L.t("Close")) { onClose() }
                 SButton(L.t("Copy")) {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -1834,6 +1836,7 @@ private fun FeedbackDialog(engine: NavEngine, onClose: () -> Unit) {
  * "Request a language": the language wanted (and anything else) goes to GitHub as an issue, filled in, from the browser. The
  * title and the details stay in English so they can be read there; only what the person typed is theirs.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun LanguageRequestDialog(engine: NavEngine, onClose: () -> Unit) {
     val c = LocalVw.current
@@ -1853,7 +1856,8 @@ private fun LanguageRequestDialog(engine: NavEngine, onClose: () -> Unit) {
                 Text(L.t("I can help check the wording"), color = c.text, fontSize = 15.sp)
             }
             Text(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_language) else L.t("Opens GitHub with the request filled in: tap Submit there to send it."), color = c.sub, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            // (wraps: on a phone the last button was squeezed until only its first word showed, "Åbn" for "Åbn supportmail")
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SButton(L.t("Close")) { onClose() }
                 SButton(if (BuildConfig.STORE == "play") ctx.getString(R.string.privacy_email) else L.t("Send on GitHub"), primary = true) {
                     if (BuildConfig.STORE == "play") {
