@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -52,6 +54,14 @@ android {
         buildConfigField("String", "DONATE_URL", kq(donateUrl))
         buildConfigField("String", "APP_NAME", kq(appName))
         buildConfigField("String", "APP_SLOGAN", kq(appSlogan))
+        // Disabled unless an owner-approved, region-specific SPaT/MAP source has been validated.
+        val spatUrl = (findProperty("timeToGreenFeedUrl") as String?).orEmpty().trim()
+        require(spatUrl.isEmpty() || runCatching {
+            val uri = URI(spatUrl)
+            uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+                uri.rawQuery == null && uri.fragment == null && uri.port in listOf(-1, 443)
+        }.getOrDefault(false)) { "Time-to-Green requires a vetted HTTPS feed URL without credentials or query parameters" }
+        buildConfigField("String", "TIME_TO_GREEN_FEED_URL", kq(spatUrl))
         buildConfigField("String", "MAP_PACKS_REPO", kq((findProperty("mapPacksRepo") as String?).orEmpty().trim()))
         buildConfigField("String", "MAP_PACKS_REPO_UK", kq((findProperty("mapPacksRepoUk") as String?).orEmpty().trim()))
         // only the chips head units and phones use (the Mapbox map comes with a copy for each, so this keeps the APK much smaller)
@@ -231,3 +241,4 @@ val collectApks by tasks.registering(Copy::class) {
     into(layout.buildDirectory.dir("outputs/apk/release"))
 }
 tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(collectApks) }
+
