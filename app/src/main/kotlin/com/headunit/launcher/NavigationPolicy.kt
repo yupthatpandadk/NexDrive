@@ -67,6 +67,10 @@ internal object NavigationPolicy {
     fun shouldCountHeadingAwayStrike(distanceMeters: Double, speedMps: Double, headingDifferenceDegrees: Double): Boolean =
         distanceMeters > 15.0 && speedMps > 4.0 && headingDifferenceDegrees.isFinite() && kotlin.math.abs(headingDifferenceDegrees) > 70.0
 
+    /** A stopped car cannot advance to a different road hundreds of metres further along its route. */
+    fun isStationaryProgressJump(candidate: Double, trusted: Double): Boolean =
+        candidate.isFinite() && trusted.isFinite() && trusted >= 0.0 && candidate > trusted + 25.0
+
     /** Reject implausible forward snaps that would skip too much route progress between trusted fixes. */
     fun isProgressJump(candidateProgressMeters: Double, trustedProgressMeters: Double, speedMps: Double, elapsedSeconds: Double): Boolean {
         if (!candidateProgressMeters.isFinite() || !trustedProgressMeters.isFinite() ||

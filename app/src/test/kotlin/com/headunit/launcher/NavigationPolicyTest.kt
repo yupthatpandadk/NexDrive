@@ -61,6 +61,13 @@ class NavigationPolicyTest {
         assertFalse(NavigationPolicy.shouldCountHeadingAwayStrike(20.0, 8.0, Double.NaN))
     }
 
+    @Test fun stationaryProgressNeverJumpsToLaterRoad() {
+        assertFalse(NavigationPolicy.isStationaryProgressJump(120.0, 100.0))
+        assertTrue(NavigationPolicy.isStationaryProgressJump(130.0, 100.0))
+        assertTrue(NavigationPolicy.isStationaryProgressJump(395.0, 100.0))
+        assertFalse(NavigationPolicy.isStationaryProgressJump(395.0, -1.0))
+    }
+
     @Test fun progressJumpRequiresAdvanceBeyondSpeedAndTimeAllowance() {
         assertFalse(NavigationPolicy.isProgressJump(500.0, 100.0, 0.0, 1.0)) // exactly the 400 m boundary
         assertTrue(NavigationPolicy.isProgressJump(500.1, 100.0, 0.0, 1.0))

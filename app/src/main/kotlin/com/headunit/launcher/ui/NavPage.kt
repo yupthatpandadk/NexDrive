@@ -1021,13 +1021,15 @@ private fun EvOfflineCheck(engine: NavEngine, openMaps: () -> Unit) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val regions = com.headunit.launcher.OfflineRouter.installedIds(ctx)
-                val boxes = regions.mapNotNull { com.headunit.launcher.OfflineRouter.bounds(ctx, it) }
+                val boxes = regions.map { com.headunit.launcher.OfflineRouter.bounds(ctx, it) }
                 val sample = com.headunit.launcher.RouteExtras.line(r, 0.0, r.len, 10000.0, 100)
+                val coverage = sample.map { com.headunit.launcher.OfflineAreaBannerPolicy.coverage(it, boxes) }
                 when {
                     regions.isEmpty() -> "No downloaded route maps. Download the countries on your trip."
                     boxes.isEmpty() || sample.isEmpty() -> "Offline route coverage could not be checked."
-                    sample.any { p -> boxes.none { com.headunit.launcher.OfflineRouter.contains(it, p) } } ->
+                    coverage.any { it == com.headunit.launcher.OfflineCoverage.OUTSIDE } ->
                         "Parts of this journey may be outside your downloaded maps. Review the countries on your route."
+                    coverage.any { it != com.headunit.launcher.OfflineCoverage.COVERED } -> "Offline route coverage could not be checked."
                     else -> "Sampled route points are inside downloaded map bounds; offline routing is not guaranteed."
                 }
             } catch (e: Exception) {

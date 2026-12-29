@@ -1556,7 +1556,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
         if (speed > tripMax) tripMax = speed
         val firstFix = fix == null
-        onPosition(Fix(cur, h, speed, if (l.hasAltitude()) l.altitude else 0.0, if (l.hasAccuracy()) l.accuracy.toDouble() else 0.0), firstFix || first)
+        val ageNs = android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos
+        // Cached, network, old or duplicate positions may draw the map, but may not end a trip.
+        val arrivalAt = l.elapsedRealtimeNanos / 1_000_000L
+        val arrivalGps = !first && l.provider == LocationManager.GPS_PROVIDER && l.elapsedRealtimeNanos > 0L &&
+            ageNs in 0L..5_000_000_000L && l.hasAccuracy() && l.hasSpeed()
+        onPosition(Fix(cur, h, speed, if (l.hasAltitude()) l.altitude else 0.0, if (l.hasAccuracy()) l.accuracy.toDouble() else 0.0),
+            firstFix || first, arrivalAt = if (arrivalGps) arrivalAt else null)
         if (firstFix) {
             map.cameraTo(cur, null, if (tilt3d) 55.0 else 0.0, 15.5, 0, 0.0)
         }
@@ -3144,6 +3150,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // the other screen (phone or car) follows onto the same trip
         if (publishSync) dest?.let { d -> try { RouteSync.started(this, d, via) } catch (e: Exception) { } }
         said.clear(); lastIdx = 0; zoomOffset = 0.0
+        arrivalPolicy.reset(); arrivalFor = null; confirmedArrivalFor = null
         navStartMs = System.currentTimeMillis(); navStartDist = tripDist
         try { startDriven() } catch (e: Exception) { }
         lastFasterCheck = System.currentTimeMillis(); faster = null; lastTrafficAt = 0L
@@ -3397,22 +3404,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         }
     }
 
-    /**
-     * Driving, and within 400 m of the destination with less than 800 m of the route left: switching the car off here means you've
-     * arrived, even parked too far from the door for the arrival to have been noticed (pc4096: back in the car ten minutes later,
-     * it was still navigating to the supermarket).
-     */
-    fun closeToEnd(): Boolean {
-        val r = route ?: return false
-        if (previewing || simMode != 0) return false
-        val f = fix ?: return false
-        val d = dest?.pos ?: r.pts.last()
-        return Geo.dist(f.pos, d) < 400.0 && r.len - curProgress < 800.0
-    }
+    /** Disconnecting Android Auto is not evidence that a trip has finished. */
+    fun closeToEnd(): Boolean = route?.let { !previewing && !shortRoute && confirmedArrivalFor === it } == true
 
     fun endRoute() {
         routePlanRevision++
         busy = false
+        arrivalPolicy.reset(); arrivalFor = null; confirmedArrivalFor = null
         // (what ended a trip under way, for the problem report: a route that ends by itself, as on carlb051's Home button, #226)
         if (route != null && !previewing) try { RouteEnds.note(ctx, if (isCar) "car" else "phone", dest?.let { d ->
             // (which kind of place only: the report never carries places)
@@ -4653,7 +4651,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     /** The last direction of travel the GPS gave while really moving. */
     private var goodHead: Double? = null
 
-    private fun onPosition(p: Fix, force: Boolean) {
+    private fun onPosition(p: Fix, force: Boolean, arrivalAt: Long? = null) {
         fix = p
         val newFix = p !== lastMeasured
         if (newFix) try { noteDriven(p.pos) } catch (e: Exception) { }
@@ -4666,13 +4664,18 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             // the phone took over kept GPS and guidance running in your pocket as you walked off, never "still", draining the
             // battery. Nothing ends while a car is connected)
             val walkedOff = !isCar && RouteSync.carLeftParkedAt > 0L && p.speed < 3.0
-            if (route == null || previewing || appVisible || !(isStill || p.speed < 1.0 || walkedOff) || simMode != 0 || (!isCar && RouteSync.carConnected())) idleSince = 0L
+            if (route == null || previewing || appVisible || !(isStill || p.speed < 1.0 || walkedOff) || simMode != 0 || isCar || RouteSync.phoneRestricted || RouteSync.carConnected()) idleSince = 0L
             else if (idleSince == 0L) idleSince = nowI
             else if (nowI - idleSince > (if (walkedOff) 10 else 30) * 60_000L) {
                 idleSince = 0L
                 // (ended because you stopped for a while, at a shop say, not because you'd finished: kept, so back in the car the
                 // trip is offered again, pc4096)
-                scope.launch { try { val keep = prefs.s(PreferenceKeys.RESUME, "{}"); endRoute(); keepPaused(keep) } catch (e: Exception) { } }
+                val idleRoute = route
+                scope.launch { try {
+                    if (route === idleRoute && !previewing && !isCar && !appVisible && !RouteSync.phoneRestricted && !RouteSync.carConnected()) {
+                        val keep = prefs.s(PreferenceKeys.RESUME, "{}"); endRoute(); keepPaused(keep)
+                    }
+                } catch (e: Exception) { } }
             }
         }
         // on Android Auto: the map moved by hand and then the car drives off (over about 10 mph, 5 seconds after the last touch):
@@ -4724,12 +4727,14 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // having gone a different way, the closest bit of the route can be much further along it (a road that runs near the end of
         // the route, say). That isn't progress: it must not jump you there (it once said "you have arrived" with 5 minutes to go)
         val nowT = android.os.SystemClock.elapsedRealtime()
-        val jump = s != null && trustProg >= 0.0 && NavigationPolicy.isProgressJump(
+        val stoppedJump = s != null && simMode == 0 && isStill && NavigationPolicy.isStationaryProgressJump(s.progress, trustProg)
+        if (stoppedJump && r != null) lastIdx = idxAt(r, trustProg).coerceIn(0, r.pts.size - 2)
+        val jump = stoppedJump || (s != null && trustProg >= 0.0 && NavigationPolicy.isProgressJump(
             candidateProgressMeters = s.progress,
             trustedProgressMeters = trustProg,
             speedMps = p.speed,
             elapsedSeconds = (nowT - trustAt) / 1000.0
-        )
+        ))
         // driving straight past the turn: you're a little way off the route and heading a different way from the road it takes
         // just ahead. The arrow let go of the route only once you were 40 m+ away (until then it carried on round the turn you
         // hadn't taken), and the reroute waited for three fixes past 30 m: now this lets go at once and reroutes in about 2 s
@@ -4750,7 +4755,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             Geo.dist(a, b) > 5.0 && abs(angDiff(Geo.bearing(a, b), p.heading)) > 120.0
         }
         val onR = r != null && s != null && !jump && !headingOff && !wrongWay && s.dist < (if (glideOnRoute) offLim + 12.0 else 45.0)
-        if (onR && s != null && newFix && s.dist <= offLim) { trustProg = s.progress; trustAt = nowT }
+        if (onR && s != null && newFix && gpsReliableForReroute && s.dist <= offLim && (!isStill || trustProg < 0.0)) { trustProg = s.progress; trustAt = nowT }
         if (newFix) {
             mAt = tNow; mSpeed = sp
             if (onR && r != null && s != null) {
@@ -4783,7 +4788,10 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         if (newFix && trackPassed < trackVia.size) {
             for (i in trackPassed until min(trackVia.size, trackPassed + 3)) if (Geo.dist(trackVia[i], p.pos) < 150.0) trackPassed = i + 1
         }
-        if (gpsReliableForReroute && (s.dist > offLim || jump)) {
+        if (stoppedJump) {
+            // A stationary GPS snap to a later road is not a wrong turn. Wait for actual movement.
+            offCount = 0
+        } else if (gpsReliableForReroute && (s.dist > offLim || jump)) {
             if (newFix) {
                 // well off the route counts double, so a wrong turn is noticed in about two seconds instead of four or more
                 offCount += NavigationPolicy.offRouteStrikeCount(jump, s.dist, offLim)
@@ -4806,12 +4814,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         // while the map follows you, only a window of the route is drawn (cheap to redraw); once you move or zoom the map yourself,
         // the whole rest of the route is drawn, so zooming out shows all of it (it used to stop a few miles ahead)
         val wantWhole = !following
-        if (force || lastDraw == 0L || wantWhole != drawnWhole || abs(s.progress - lastDrawProg) > 500.0 || now - lastDraw > 30_000L) {
-            lastDraw = now; lastDrawProg = s.progress; drawnWhole = wantWhole
+        val drawProgress = if (jump && trustProg >= 0.0) trustProg else s.progress
+        if (force || lastDraw == 0L || wantWhole != drawnWhole || abs(drawProgress - lastDrawProg) > 500.0 || now - lastDraw > 30_000L) {
+            lastDraw = now; lastDrawProg = drawProgress; drawnWhole = wantWhole
             // a little behind the car (hidden under the grey trail) to well ahead: further at motorway speed, where the view reaches further
             val ahead = if (wantWhole) r.len else if (p.speed > 25.0) 25_000.0 else 12_000.0
-            val i0 = idxAt(r, s.progress - 900.0)
-            val i1 = min(r.pts.size - 1, idxAt(r, s.progress + ahead) + 1)
+            val i0 = idxAt(r, drawProgress - 900.0)
+            val i1 = min(r.pts.size - 1, idxAt(r, drawProgress + ahead) + 1)
             if (i1 > i0) map.setMainOnly(r.pts.subList(i0, i1 + 1), r.sev, i0)
         }
         // off the route, the distance along it stays where you left it (until the new route comes) instead of following the nearest bit
@@ -4821,6 +4830,11 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         if (onR && newFix) try { applyRouteLimit(r, guideProg, p) } catch (e: Exception) { }
         else if (!onR && nextLimit != null) { nextLimit = null; map.setSpeedChange(null, null) }
         updateGuidance(guideProg, onR && android.os.SystemClock.elapsedRealtime() - gFullAt < 1500L)
+        if (route === r && newFix) {
+            if (simMode != 0) {
+                if (simDist >= r.len && via.isEmpty() && !shortRoute) finishArrival(r)
+            } else checkMeasuredArrival(r, p, s, onR, arrivalAt)
+        }
         syncPulse()
     }
 
@@ -6658,7 +6672,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             if (d <= fFrom && d > 200 && said.add("${sk}f"))
                 speak(if (lmPhrase.isNotEmpty()) lmPhrase + lane else if (arriving) L.t("In {0}, you will arrive", Geo.spoken(d, imperial)) + (if (side.isNotEmpty()) ". " + L.t("Your destination is on the $side") else "") else L.t("In {0}, {1}", Geo.spoken(d, imperial), phrase) + lane)
             if (d <= 120 && said.add("${sk}n"))
-                speak(if (arriving) (if (side.isNotEmpty()) L.t("Your destination is on the $side") else L.t("You have arrived")) else if (lmPhrase.isNotEmpty()) lmPhrase else phrase.replaceFirstChar { it.uppercase() })
+                speak(if (arriving) (if (side.isNotEmpty()) L.t("Your destination is on the $side") else L.t("In {0}, you will arrive", Geo.spoken(d, imperial))) else if (lmPhrase.isNotEmpty()) lmPhrase else phrase.replaceFirstChar { it.uppercase() })
         }
         // a route that stops short of the destination (the downloaded map ran out): at its end, plan on from here instead
         if (shortRoute && rem < 200) {
@@ -6670,53 +6684,69 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                 return
             }
         }
-        // arrived: at the end of the route and really there (not just level with the end of the route on another road)
-        val nearEnd = rem < 25 && fix.let { f -> f == null || Geo.dist(f.pos, dest?.pos ?: r.pts.last()) < 120.0 || Geo.dist(f.pos, r.pts.last()) < 120.0 }
-        // parked in a big car park: the route ends at the shop's door, so you'd never get within 25 m of it (pc4096). Stopped for a
-        // minute within 250 m of the destination, with less than 400 m of the route left, counts as having arrived
-        val f0 = fix
-        val closeBy = f0 != null && rem < 400 && (Geo.dist(f0.pos, dest?.pos ?: r.pts.last()) < 250.0 || Geo.dist(f0.pos, r.pts.last()) < 250.0)
-        val nowP = android.os.SystemClock.elapsedRealtime()
-        if (!closeBy || (f0?.speed ?: 0.0) > 1.5) parkedSince = 0L else if (parkedSince == 0L) parkedSince = nowP
-        val parked = closeBy && parkedSince > 0L && nowP - parkedSince > 60_000L
-        // stopped right by the destination (within 40 m for 15 s), however much of the route is left: the route may go on past it
-        // and round to come back (Nubber99 was outside his own house with the route still saying 1.9 km)
-        val dNow = dest
-        val atDoor = f0 != null && dNow != null && Geo.dist(f0.pos, dNow.pos) < 40.0 && f0.speed <= 1.5 && simMode == 0
-        if (!atDoor) atDoorSince = 0L else if (atDoorSince == 0L) atDoorSince = nowP
-        val atEnd = nearEnd || parked || (atDoor && nowP - atDoorSince > 15_000L)
-        if (atEnd && said.add("end")) {
-            toast(L.t("You have arrived"), 5000)
-            if (navStartMs > 0) {
-                val secsT = (System.currentTimeMillis() - navStartMs) / 1000.0
-                val dd = max(0.0, tripDist - navStartDist)
-                val sideA = try { arrivalSide(r, r.steps.lastOrNull()?.maneuver ?: "") } catch (e: Exception) { "" }
-                val a = ArrivalInfo(dest, dest?.name ?: "Destination", dd, secsT, if (secsT > 0) dd / secsT else 0.0, sideA, if (liveFuelOn()) fuelCostOf(dd) else null)
-                try { finishDriven(dest?.name ?: L.t("Destination")) } catch (e: Exception) { }
-                // how long it really took, for next time ([JourneyTimes]; offline routes, real drives only)
-                val tf = tripFrom; val td = dest?.pos
-                if (tripBase > 0 && tf != null && td != null && simMode == 0 && (isCar || !RouteSync.carConnected())) {
-                    val b = tripBase; val st = navStartMs
-                    scope.launch(Dispatchers.IO) { try { JourneyTimes.record(ctx, tf, td, st, b, secsT) } catch (e: Exception) { } }
-                }
-                tripBase = 0.0
-                arrival = a
-                navStartMs = 0L
-                arrivalMoment(a)
-                scope.launch { delay(20_000); if (arrival === a) dismissArrival() }
-            }
-            arriveFlash = true
-            scope.launch { delay(7000); arriveFlash = false }
-            val doneRoute = r
-            scope.launch { delay(4000); if (route === doneRoute || route == null) endRoute() }
+    }
+
+    private val arrivalPolicy = ArrivalPolicy()
+    private var arrivalFor: Route? = null
+    private var confirmedArrivalFor: Route? = null
+
+    /** Evaluate only hardware samples in onPosition, never the interpolated glide or stopped overview. */
+    private fun checkMeasuredArrival(r: Route, p: Fix, s: RouteSnap, onRoute: Boolean, arrivalAt: Long?) {
+        if (arrivalFor !== r) {
+            arrivalPolicy.reset()
+            arrivalFor = r
+            confirmedArrivalFor = null
         }
+        if (previewing || startFrom != null || shortRoute || via.isNotEmpty() || busy || rerouting ||
+            (!isCar && (RouteSync.phoneRestricted || RouteSync.carConnected())) || !onRoute || arrivalAt == null) {
+            // A bad or missing measurement cannot rewrite trusted progress or count as a new confirmation.
+            // Unfinished stops and projection handoffs must start confirmation afresh.
+            if (via.isNotEmpty() || shortRoute || previewing || startFrom != null ||
+                (!isCar && (RouteSync.phoneRestricted || RouteSync.carConnected()))) arrivalPolicy.reset()
+            else arrivalPolicy.invalidate()
+            return
+        }
+        val end = r.cum.lastOrNull() ?: return
+        val arrived = arrivalPolicy.observe(ArrivalPolicy.Sample(arrivalAt,
+            (end - s.progress).coerceAtLeast(0.0), Geo.dist(p.pos, r.pts.last()), s.dist,
+            p.acc, p.speed, end, true))
+        if (arrived) {
+            confirmedArrivalFor = r
+            finishArrival(r)
+        }
+    }
+
+    private fun finishArrival(r: Route) {
+        if (route !== r || previewing || shortRoute || via.isNotEmpty() || !said.add("end")) return
+        toast(L.t("You have arrived"), 5000)
+        speak(L.t("You have arrived"), true)
+        if (navStartMs > 0) {
+            val secsT = (System.currentTimeMillis() - navStartMs) / 1000.0
+            val dd = max(0.0, tripDist - navStartDist)
+            val sideA = try { arrivalSide(r, r.steps.lastOrNull()?.maneuver ?: "") } catch (e: Exception) { "" }
+            val a = ArrivalInfo(dest, dest?.name ?: "Destination", dd, secsT, if (secsT > 0) dd / secsT else 0.0, sideA, if (liveFuelOn()) fuelCostOf(dd) else null)
+            try { finishDriven(dest?.name ?: L.t("Destination")) } catch (e: Exception) { }
+            // how long it really took, for next time ([JourneyTimes]; offline routes, real drives only)
+            val tf = tripFrom; val td = dest?.pos
+            if (tripBase > 0 && tf != null && td != null && simMode == 0 && (isCar || !RouteSync.carConnected())) {
+                val b = tripBase; val st = navStartMs
+                scope.launch(Dispatchers.IO) { try { JourneyTimes.record(ctx, tf, td, st, b, secsT) } catch (e: Exception) { } }
+            }
+            tripBase = 0.0
+            arrival = a
+            navStartMs = 0L
+            arrivalMoment(a)
+            scope.launch { delay(20_000); if (arrival === a) dismissArrival() }
+        }
+        arriveFlash = true
+        scope.launch { delay(7000); arriveFlash = false }
+        val doneRoute = r
+        val revision = routePlanRevision
+        scope.launch { delay(4000); if (route === doneRoute && !previewing && routePlanRevision == revision) endRoute() }
     }
 
     /** On a route, with the app in the background: since when you've been standing still (0 = not). */
     private var idleSince = 0L
-    /** When you stopped near the destination (0 = not stopped there), for arriving in a big car park. */
-    private var parkedSince = 0L
-    private var atDoorSince = 0L
 
     // ---- live rain radar ----
     private var radarJob: Job? = null
