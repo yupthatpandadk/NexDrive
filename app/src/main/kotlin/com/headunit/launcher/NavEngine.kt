@@ -7288,6 +7288,14 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         private set
     /** Tells the driver on the car screen (the Play edition draws nothing of its own there). */
     var onCarNotice: ((String) -> Unit)? = null
+    /** The charger just ahead that the driver is being asked about, or null. */
+    var chargeAsk by mutableStateOf<Place?>(null)
+        private set
+    /** Puts the question on the car screen: the charger and how far it is (null: the question is over). */
+    var onChargeAsk: ((Place?, String) -> Unit)? = null
+    private var chargeAskAt = 0L
+    private val askedChargers = ArrayList<LL>()
+    private val refusedChargers = ArrayList<LL>()
     private val pickedChargers = ArrayList<LL>()
     private var autoFor: Place? = null
     private var autoOff = false
@@ -7334,16 +7342,18 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         val typed = prefs.i(PreferenceKeys.EV_CHARGE_PCT, 80).coerceIn(1, 100)
         if (typed != manualPref) { manualPref = typed; manualPct = typed.toDouble(); manualAt = tripDist }
         val d = dest; val r = route
-        if (d == null || r == null) { autoFor = null; autoStops = emptyList(); pickedChargers.clear(); return }
+        if (d == null || r == null) { autoFor = null; autoStops = emptyList(); pickedChargers.clear(); endChargeAsk(); return }
         if (previewing || busy || autoBusy || shortRoute || !prefs.b(PreferenceKeys.EV_AUTO_STOPS, true)) return
         val here = fix?.pos ?: return
         val ahead = eta?.dist ?: return
         if (autoFor?.let { Geo.dist(it.pos, d.pos) < 30.0 } != true) {
             autoFor = d; autoStops = emptyList(); autoOff = false; autoNextTry = 0L; autoToldNone = false; autoHoldTo = -1.0
+            askedChargers.clear(); refusedChargers.clear(); endChargeAsk()
         }
         val gone = autoStops.filter { it !in via }
         if (gone.isNotEmpty()) {
             autoStops = autoStops.filter { it in via }
+            if (chargeAsk in gone) endChargeAsk()
             if (gone.all { Geo.dist(it.pos, here) < 1500.0 }) {
                 // at the charger: wait until the car has charged (or driven on) before looking at the battery again
                 autoHoldTo = tripDist + 3000.0; autoHoldPct = carBatteryPct ?: 0
@@ -7351,29 +7361,88 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             } else autoOff = true   // taken off by the driver: not put back
         }
         if (autoOff) return
-        val live = carBatteryPct
         if (autoHoldTo >= 0) {
+            val live = carBatteryPct
             if (tripDist < autoHoldTo && (live == null || live < autoHoldPct + 5)) return
             autoHoldTo = -1.0
         }
-        val temp = evTemperature()
-        val base = evProfile(temp)
-        val now = live?.toDouble() ?: (manualPct - base.used(max(0.0, tripDist - manualAt) / 1000.0))
-        val profile = base.copy(start = now.toInt().coerceIn(1, 100))
+        val profile = autoProfile()
         val done = (r.len - ahead).coerceIn(0.0, r.len)
+        // close to a charger that was added: charge there, or go on to the next one? No answer keeps it
+        autoStops.firstOrNull()?.let { p ->
+            val left = RouteExtras.project(r, p.pos, 1500.0, done)?.let { it.first - done }
+            if (left != null && chargeAsk == null && EvAutoPolicy.askNow(left) && askedChargers.none { Geo.dist(it, p.pos) < 50.0 }) {
+                askedChargers += p.pos
+                chargeAsk = p; chargeAskAt = System.currentTimeMillis()
+                val far = Geo.fmtDist(left, imperial)
+                onChargeAsk?.invoke(p, far)
+                speak(L.t("Charger in {0}: {1}. Do you want to charge there?", far, p.name), true)
+            } else if (chargeAsk == p && (left == null || left < EvAutoPolicy.ASK_UNTIL || System.currentTimeMillis() - chargeAskAt > 60_000L)) endChargeAsk()
+        }
+        if (chargeAsk != null) return
         val km = (r.len - done) / 1000.0
         val chargers = via.filter { p -> p in autoStops || pickedChargers.any { Geo.dist(it, p.pos) < 50.0 } }
             .mapNotNull { p -> RouteExtras.project(r, p.pos, 1500.0, done)?.let { (it.first - done) / 1000.0 } }
         if (EvAutoPolicy.lasts(km, chargers, profile, if (chargers.isEmpty()) 0 else 5)) return
         if (System.currentTimeMillis() < autoNextTry || !online()) return
         autoNextTry = System.currentTimeMillis() + 180_000L
+        addChargers(r, d, done, profile)
+    }
+
+    /** The battery now (from the car, or worked out from the level set for the trip) with the car's own figures. */
+    private fun autoProfile(): EvProfile {
+        val base = evProfile(evTemperature())
+        val now = carBatteryPct?.toDouble() ?: (manualPct - base.used(max(0.0, tripDist - manualAt) / 1000.0))
+        return base.copy(start = now.toInt().coerceIn(1, 100))
+    }
+
+    private fun endChargeAsk() {
+        if (chargeAsk == null) return
+        chargeAsk = null
+        onChargeAsk?.invoke(null, "")
+    }
+
+    /** The driver's answer about the charger ahead. No: the next one on the route the battery can reach takes its place. */
+    fun answerCharge(yes: Boolean) {
+        val p = chargeAsk ?: return
+        endChargeAsk()
+        if (yes || p !in autoStops) return
+        scope.launch {
+            var waited = 0
+            while ((busy || autoBusy) && waited++ < 40) delay(250L)
+            val r = route ?: return@launch
+            val d = dest ?: return@launch
+            val ahead = eta?.dist ?: return@launch
+            if (busy || autoBusy || previewing || p !in via) return@launch
+            val done = (r.len - ahead).coerceIn(0.0, r.len)
+            try { addChargers(r, d, done, autoProfile(), instead = p) }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
+    }
+
+    /**
+     * Finds the chargers the rest of the trip needs and puts them on the route. [instead]: a charger the driver said no to; only
+     * ones further on are looked at, and it stays on the route if the battery can't reach any of them.
+     */
+    private suspend fun addChargers(r: Route, d: Place, done: Double, profile: EvProfile, instead: Place? = null) {
+        val km = (r.len - done) / 1000.0
         autoBusy = true
         try {
             val before = via.toList()
             val keep = before.filter { it !in autoStops }
             val room = PassengerStopPolicy.MAX_STOPS - keep.size
+            // the battery lasts without the refused one after all (enough was charged at an earlier stop): it's simply taken off
+            if (instead != null && EvAutoPolicy.lasts(km, emptyList(), profile)) {
+                startRoute(d, departMin, keepVia = true, startNow = true, replacementStops = keep, parkedCarEdit = true) { ok ->
+                    if (ok) { autoStops = emptyList(); tellCar(L.t("Charging stop removed: the battery lasts to the destination")) }
+                }
+                return
+            }
             if (room <= 0) return
-            val stations = withContext(Dispatchers.IO) { evStations(r, d, keep, done) }
+            val after = instead?.let { RouteExtras.project(r, it.pos, 2500.0, done)?.first } ?: done
+            val stations = withContext(Dispatchers.IO) { evStations(r, d, keep, done) }.filter { n ->
+                (instead == null || n.dist > after + 500.0) && (refusedChargers + listOfNotNull(instead?.pos)).none { Geo.dist(it, n.place.pos) < 150.0 }
+            }
             val candidates = stations.mapIndexedNotNull { i, n ->
                 val pr = RouteExtras.project(r, n.place.pos, 2500.0, max(done, n.dist - 1500)) ?: return@mapIndexedNotNull null
                 EvCandidate(i, (n.dist - done) / 1000.0, pr.second * 3 / 1000.0, n.detourMin.toDouble(), n.kw)
@@ -7382,7 +7451,8 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
             val plan = withContext(Dispatchers.Default) { EvPlanner.plan(km, careful, candidates, room) }
             if (route !== r || dest != d || via != before || busy || previewing) return
             if (plan == null || plan.stops.isEmpty()) {
-                if (!autoToldNone) { autoToldNone = true; tellCar(L.t("No charger found for the rest of the trip. Check your battery.")) }
+                if (instead != null) tellCar(L.t("No other charger within reach. {0} stays on the route.", instead.name))
+                else if (!autoToldNone) { autoToldNone = true; tellCar(L.t("No charger found for the rest of the trip. Check your battery.")) }
                 return
             }
             // your own stops stay, in their order, with the chargers put in between
@@ -7399,7 +7469,13 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
                     val at = added.mapNotNull { p -> RouteExtras.project(updated, p.pos, 500.0, 0.0)?.let { it.first / 1000.0 } }
                     at.size == added.size && EvAutoPolicy.lasts(updated.len / 1000.0, at, profile, 5)
                 }) { ok ->
-                if (ok) { autoStops = added; tellCar(L.t("Charging stop added: {0}", added.first().name)) }
+                if (ok) {
+                    autoStops = added
+                    if (instead != null) refusedChargers += instead.pos
+                    val first = plan.stops.first()
+                    tellCar(if (instead == null) L.t("Charging stop added: {0}", added.first().name)
+                        else L.t("Next charger: {0}. About {1}% left when you get there", added.first().name, first.arrive))
+                } else if (instead != null) tellCar(L.t("No other charger within reach. {0} stays on the route.", instead.name))
             }
         } finally { autoBusy = false }
     }

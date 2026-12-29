@@ -20,6 +20,9 @@ class EvAutoPolicyTest {
         assertFalse(EvAutoPolicy.lasts(300.0, listOf(203.0), car(80)))
         assertTrue(EvAutoPolicy.lasts(300.0, listOf(203.0), car(80), slack = 5))
     }
+    @Test fun asksWhileThereIsStillTimeToGoOn() {
+        assertFalse(EvAutoPolicy.askNow(30_000.0)); assertTrue(EvAutoPolicy.askNow(10_000.0)); assertFalse(EvAutoPolicy.askNow(500.0))
+    }
     @Test fun oddCarReadingsAreIgnored() {
         assertNull(EvAutoPolicy.carPercent(null)); assertNull(EvAutoPolicy.carPercent(0f))
         assertNull(EvAutoPolicy.carPercent(Float.NaN)); assertNull(EvAutoPolicy.carPercent(140f))

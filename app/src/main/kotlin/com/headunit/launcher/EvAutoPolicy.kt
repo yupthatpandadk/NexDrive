@@ -23,6 +23,11 @@ internal object EvAutoPolicy {
         return pct - p.used(km - at) >= least
     }
 
+    /** Asked about a charger from this far before it, until it's too late to go on past it calmly (metres). */
+    const val ASK_FROM = 12_000.0
+    const val ASK_UNTIL = 1_000.0
+    fun askNow(metres: Double): Boolean = metres in 2_000.0..ASK_FROM
+
     /** What the car says, when it's a believable percentage (some cars send 0 for "not known"). */
     fun carPercent(v: Float?): Int? = v?.takeIf { it.isFinite() && it >= 1f && it <= 100f }?.let { Math.round(it) }
 }
