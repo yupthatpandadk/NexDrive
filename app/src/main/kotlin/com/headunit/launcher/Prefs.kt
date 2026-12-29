@@ -32,6 +32,7 @@ internal object PreferenceKeys {
     const val SATELLITE = "satellite"
     const val BUILDINGS_3D = "buildings3d"
     const val SIGNALS = "signals"
+    const val TIME_TO_GREEN = "time_to_green"
     const val HAZARD_ICONS = "hazardicons"
     const val LAMPS = "lamps"
     const val TREES = "trees"
@@ -637,3 +638,4 @@ fun Prefs.mapWeather(code: Int?): Int? {
     }
     return if (off) 3 else c
 }
+

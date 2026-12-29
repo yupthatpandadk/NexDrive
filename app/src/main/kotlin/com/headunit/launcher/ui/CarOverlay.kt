@@ -758,7 +758,16 @@ private fun CarScreenBody(engine: NavEngine, a: android.graphics.Rect?, actions:
                 if (!carSpeedLeft && !speedUnderTurn && !(speedCorner && (stripShown || engine.altListOpen))) BoxWithConstraints(speedMod.onSizeChanged { speedW = if (speedTopRight || speedCorner) 0 else it.width }) {
                     val availableFit = minOf(1f, (maxWidth.value / 220f).coerceAtLeast(0.25f), (maxHeight.value / 150f).coerceAtLeast(0.25f))
                     val fittedScale = requestedSpeedScale * availableFit * (if (tile) 0.7f else if (short) 0.85f else 1f)
-                    CompositionLocalProvider(LocalDensity provides Density(dens.density * fittedScale, dens.fontScale), LocalSpeedAtTop provides (speedCorner || speedTopRight)) { ImmSpeed(engine) }
+                    // Only the roomy, host-reported safe-area, bottom-right speed-information layout.
+                    // Omit entirely in split/portrait/compact, crowded or covered layouts and during alerts.
+                    val signalRoom = a != null && with(dens) { a.width().toDp() >= 760.dp && a.height().toDp() >= 400.dp }
+                    val signalAllowed = signalRoom && guiding && !covered && !arriving && !compact && !splitView &&
+                        !portrait && !crowded && !speedCorner && !speedTopRight && carTripAt == "auto" &&
+                        alert == null && requestedSpeedScale <= 1.2f &&
+                        engine.prefs.i(PreferenceKeys.SPEED_SIZE, 100) <= 120
+                    CompositionLocalProvider(LocalDensity provides Density(dens.density * fittedScale, dens.fontScale), LocalSpeedAtTop provides (speedCorner || speedTopRight)) {
+                        ImmSpeed(engine, signalAllowed = signalAllowed)
+                    }
                 }
             }
         }
@@ -1465,3 +1474,4 @@ private fun CarHereCard(engine: NavEngine, h: NavEngine.HereCard) {
         }
     }
 }
+

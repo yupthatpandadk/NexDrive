@@ -1482,6 +1482,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     fun stopLocation() {
         try { lm?.removeUpdates(this) } catch (_: Exception) {}
         lm = null
+        signalVehicle = null
     }
 
     /** Location supplied by the Android Auto host's vehicle GPS (Car App API 3). */
@@ -1504,6 +1505,41 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
     @Deprecated("Needed on Android 10 and older")
     @Suppress("DEPRECATION")
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+
+    /** Raw, recent GPS only. Smoothed/dead-reckoned map positions must never determine signal timing. */
+    internal var signalVehicle by mutableStateOf<TimeToGreenPolicy.Vehicle?>(null)
+        private set
+
+    internal fun signalDisplayAllowed(): Boolean =
+        prefs.b(PreferenceKeys.TIME_TO_GREEN, false) && prefs.b(PreferenceKeys.SIGNALS, true) && online() &&
+            route != null && !previewing && !busy && following && onRouteNow && !deadReckoning &&
+            simMode == 0 && appVisible && arrival == null && choose == null && !altListOpen &&
+            (if (isCar) RouteSync.isConnectedCar(this) else !RouteSync.phoneRestricted && !RouteSync.carConnected())
+
+    @Suppress("DEPRECATION")
+    private fun updateSignalVehicle(l: Location, realGps: Boolean, at: Long) {
+        if (!TimeToGreenFeed.configured || !prefs.b(PreferenceKeys.TIME_TO_GREEN, false) ||
+            !realGps || l.isFromMockProvider || !l.hasSpeedAccuracy() ||
+            l.accuracy !in 0.1f..5f || !l.speed.isFinite() || !l.speedAccuracyMetersPerSecond.isFinite()) {
+            signalVehicle = null
+            return
+        }
+        // Keep only a real, accurate moving heading; a stopped GPS compass can point into the wrong lane.
+        val heading = l.hasBearing() && l.hasBearingAccuracy() && l.speed >= 2.0f &&
+            l.bearingAccuracyDegrees in 0f..15f && l.bearing in 0f..359.9999f
+        val old = signalVehicle
+        if (!heading && l.speed >= 2.0f) { signalVehicle = null; return }
+        if (!heading && old == null) return
+        // Duplicate or out-of-order locations never refresh a sample.
+        if (old != null && at <= old.fixElapsedMs) return
+        signalVehicle = TimeToGreenPolicy.Vehicle(l.latitude, l.longitude, l.accuracy.toDouble(),
+            l.speed.toDouble(), l.speedAccuracyMetersPerSecond.toDouble(), at,
+            if (heading) l.bearing.toDouble() else old!!.heading,
+            if (heading) l.bearingAccuracyDegrees.toDouble() else old!!.headingAccuracy,
+            if (heading) at else old!!.headingElapsedMs,
+            if (heading) l.latitude else old!!.headingLat,
+            if (heading) l.longitude else old!!.headingLon)
+    }
 
     private var startSavedAt = 0L
 
@@ -1561,6 +1597,7 @@ class NavEngine(private val ctx: Context, val prefs: Prefs, val map: MapBinding)
         val arrivalAt = l.elapsedRealtimeNanos / 1_000_000L
         val arrivalGps = !first && l.provider == LocationManager.GPS_PROVIDER && l.elapsedRealtimeNanos > 0L &&
             ageNs in 0L..5_000_000_000L && l.hasAccuracy() && l.hasSpeed()
+        updateSignalVehicle(l, arrivalGps, arrivalAt)
         onPosition(Fix(cur, h, speed, if (l.hasAltitude()) l.altitude else 0.0, if (l.hasAccuracy()) l.accuracy.toDouble() else 0.0),
             firstFix || first, arrivalAt = if (arrivalGps) arrivalAt else null)
         if (firstFix) {
@@ -8609,3 +8646,4 @@ object CarDiag {
     @Volatile var screen = ""
     @Volatile var shift = ""
 }
+

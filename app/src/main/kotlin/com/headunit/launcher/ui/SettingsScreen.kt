@@ -512,6 +512,10 @@ private fun OnTheMapSection(prefs: Prefs, engine: NavEngine) {
     }
     SGroup(L.t("On your route")) {
         SToggle(prefs, L.t("Traffic lights"), "signals", true, if (prefs.b(PreferenceKeys.SIGNALS, true)) L.t("Only the ones on your route. Now: ") + engine.map.signalInfo() else null)
+        if (com.headunit.launcher.TimeToGreenFeed.configured) {
+            SToggle(prefs, L.t("Time to green"), PreferenceKeys.TIME_TO_GREEN, false,
+                L.t("Estimated time at supported signals while stopped. Always follow the actual traffic light."))
+        }
         SToggle(prefs, if (BuildConfig.STORE == "play") androidx.compose.ui.res.stringResource(R.string.play_roadworks) else L.t("Speed cameras and roadworks"), "hazardicons", true, L.t("Their icons on the map. The warnings are in Settings > Alerts"))
         if (BuildConfig.STORE != "play" && prefs.b("hazardicons", true)) SPercent(L.t("Speed camera size"), L.t("The red camera badge on the map"), prefs, PreferenceKeys.CAM_SIZE, 50, 350)
         SToggle(prefs, L.t("Zebra crossings"), "zebras", true, L.t("Crossings on your route painted on the road, with Belisha beacons at zebras (close in)"))
@@ -2112,3 +2116,4 @@ private fun PlayBanner(c: Vw, onClick: () -> Unit) {
         Icon(Icons.Rounded.ChevronRight, null, tint = blue, modifier = Modifier.size(20.dp))
     }
 }
+

@@ -668,7 +668,7 @@ private fun MapScreen(engine: NavEngine, onSettings: () -> Unit, onOfflineArea: 
             val baseSpeedDensity = LocalDensity.current
             // (sized by Settings > Screen & sizes > Speed limit and speedometer size, inside ImmSpeed)
             val speedSize = 1f
-            CompositionLocalProvider(LocalDensity provides Density(baseSpeedDensity.density * speedSize, baseSpeedDensity.fontScale)) { ImmSpeed(engine) }
+            CompositionLocalProvider(LocalDensity provides Density(baseSpeedDensity.density * speedSize, baseSpeedDensity.fontScale)) { ImmSpeed(engine, signalAllowed = !altFocus && !engine.busy) }
         }
 
         // ---- bottom left: hazards and the trip card (not while the "all locations" / add-a-stop panel is open: it's in the same
@@ -1184,7 +1184,17 @@ private fun ImmCompass(engine: NavEngine) {
 
 /** Speed limit sign beside a large readout of your current speed. */
 @Composable
-internal fun ImmSpeed(engine: NavEngine) {
+internal fun ImmSpeed(engine: NavEngine, signalAllowed: Boolean = false) {
+    // Existing speed-limit and speed information takes priority. No new interaction or animated alert.
+    val signalSeconds = timeToGreenSeconds(engine, signalAllowed && engine.nextLimit == null &&
+        (engine.isCar || !engine.prefs.b(PreferenceKeys.CLOCK_MAP, false)))
+    if (signalSeconds != null) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(26.dp)) {
+            TimeToGreenChip(signalSeconds)
+            ImmSpeedOnly(engine)
+        }
+        return
+    }
     // a clock with the speedometer (Settings › While driving › Clock on the map): on the side away from the screen edge it sits against, so
     // it never pushes the speedometer off the screen. Not on the car screen, which has its own clock (bijindas)
     if (!engine.isCar && engine.prefs.b(PreferenceKeys.CLOCK_MAP, false)) {
@@ -2581,3 +2591,4 @@ private fun MapBrightRow(p: com.headunit.launcher.Prefs, night: Boolean) {
             modifier = Modifier.padding(start = 10.dp).widthIn(min = 92.dp))
     }
 }
+
