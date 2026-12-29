@@ -4,6 +4,7 @@ What's changed in NexDrive, newest first. The first section is shown in the app'
 
 ## 1.1
 
+- Feedback and language request: the support email button shows its whole name on phones
 - Searching for a town finds the town first, even far away (Randers, not Randersvej nearby)
 - Settings › Fuel & charging is shorter: the UK, German and Australian fuel price keys only show where they can be used, and not for electric cars
 - Simplified Android Auto setup: only standard Android Auto settings remain; app updates use the ordinary Android installer.
