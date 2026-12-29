@@ -153,7 +153,7 @@ private fun SettingsBody(prefs: Prefs, engine: NavEngine, onClose: () -> Unit, o
     val availableUpdate = engine.appUpdate
     val updateSafe = !engine.cruising && engine.canOfferAppUpdate(automatic = false)
     // Cancel an open review when the vehicle starts moving, navigation begins, or AA connects.
-    LaunchedEffect(updateSafe, availableUpdate?.versionCode) {
+    androidx.compose.runtime.LaunchedEffect(updateSafe, availableUpdate?.versionCode) {
         if (!updateSafe || availableUpdate == null) reviewUpdate = false
     }
     if (reviewUpdate && availableUpdate != null && updateSafe) {
